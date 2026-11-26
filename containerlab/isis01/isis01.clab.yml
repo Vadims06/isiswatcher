@@ -87,6 +87,7 @@ topology:
     - endpoints: ["router1:eth1", "router3:eth1"]
     - endpoints: ["router1:eth5","mgmt-net:isis-router1-5"]
     - endpoints: ["router2:eth1", "router3:eth2"]
+    - endpoints: ["router2:eth2", "router5:eth2"]
     - endpoints: ["router3:eth4", "isis-br-dr:isis-eth13"]
     - endpoints: ["router3:eth5", "router6:eth1"]
     - endpoints: ["router4:eth1", "isis-br-dr:isis-eth14"]
