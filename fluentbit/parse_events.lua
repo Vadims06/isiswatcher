@@ -21,21 +21,18 @@ function parse_events(tag, timestamp, record)
     record["event_object"] = parts[5]
     record["event_status"] = parts[6]
 
-    if string.find(message, "temetric") then
+    -- dispatch on the event column: a router name may contain "metric" or "network"
+    local event_name = parts[4]
+    if event_name == "temetric" then
         if #parts >= 17 then
             record["admin_groups_str"] = parts[7]
             record["max_link_bw"] = parts[8]
             record["max_rsrv_link_bw"] = parts[9]
             record["temetric"] = parts[11]
-            -- v3.2.0+: srlg follows temetric as part of TE attributes, but the
-            -- watcher omits the field entirely (not even a blank one) when a
-            -- link has no SRLG, so #parts alone can't tell the two layouts
-            -- apart -- a trailing comma in the log line pads #parts by one
-            -- regardless. Sniff parts[12] instead: SRLG ids are digits/
-            -- underscores only, while event_detected_by is always a hostname,
-            -- IP or System ID, which always contains a letter or a dot.
+            -- v3.2.0+ writes srlg after temetric, empty when the link has none; older
+            -- watchers have no such column. event_detected_by is never empty or digits only.
             local offset = 0
-            if parts[12] and string.match(parts[12], "^[%d_]+$") then
+            if parts[12] and string.match(parts[12], "^[%d_]*$") then
                 local srlg = {}
                 for value in string.gmatch(parts[12], "([^_]+)") do
                     table.insert(srlg, value)
@@ -75,7 +72,7 @@ function parse_events(tag, timestamp, record)
             record["metadata"]["elasticsearch_index"] = "isis-watcher-temetric-changes"
             record["metadata"]["webhook_item_value"] = "IS-IS L" .. record["level_number"] .. " te link attributes changed"
         end
-    elseif string.find(message, ",node,") then
+    elseif event_name == "node" then
         -- <ts>,<name>,<level>,node,<id>,changed,attr:<name>,old:<v>,new:<v>,<detected_by>,<gt>,<area>,<asn>[,<sesid>,<srcid>]
         if #parts >= 13 then
             record["attribute"] = string.match(parts[7], "attr:(.+)") or parts[7]
@@ -94,7 +91,7 @@ function parse_events(tag, timestamp, record)
             record["metadata"]["elasticsearch_index"] = "isis-watcher-node-changes"
             record["metadata"]["webhook_item_value"] = "IS-IS L" .. record["level_number"] .. " node " .. record["event_object"] .. " " .. record["attribute"] .. " changed: " .. record["old_value"] .. " -> " .. record["new_value"]
         end
-    elseif string.find(message, "metric") then
+    elseif event_name == "metric" then
         if #parts >= 14 then
             local old_cost_part = parts[7]
             local new_cost_part = parts[8]
@@ -126,7 +123,7 @@ function parse_events(tag, timestamp, record)
                 record["metadata"]["webhook_item_value"] = "IS-IS L" .. record["level_number"] .. " link cost changed"
             end
         end
-    elseif string.find(message, "network") then
+    elseif event_name == "network" then
         if #parts >= 14 then
             local old_cost_part = parts[7]
             local new_cost_part = parts[8]
