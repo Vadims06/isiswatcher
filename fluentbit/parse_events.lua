@@ -21,7 +21,9 @@ function parse_events(tag, timestamp, record)
     record["event_object"] = parts[5]
     record["event_status"] = parts[6]
 
-    if string.find(message, "temetric") then
+    -- dispatch on the event column: a router name may contain "metric" or "network"
+    local event_name = parts[4]
+    if event_name == "temetric" then
         if #parts >= 17 then
             record["admin_groups_str"] = parts[7]
             record["max_link_bw"] = parts[8]
@@ -70,7 +72,7 @@ function parse_events(tag, timestamp, record)
             record["metadata"]["elasticsearch_index"] = "isis-watcher-temetric-changes"
             record["metadata"]["webhook_item_value"] = "IS-IS L" .. record["level_number"] .. " te link attributes changed"
         end
-    elseif string.find(message, ",node,") then
+    elseif event_name == "node" then
         -- <ts>,<name>,<level>,node,<id>,changed,attr:<name>,old:<v>,new:<v>,<detected_by>,<gt>,<area>,<asn>[,<sesid>,<srcid>]
         if #parts >= 13 then
             record["attribute"] = string.match(parts[7], "attr:(.+)") or parts[7]
@@ -89,7 +91,7 @@ function parse_events(tag, timestamp, record)
             record["metadata"]["elasticsearch_index"] = "isis-watcher-node-changes"
             record["metadata"]["webhook_item_value"] = "IS-IS L" .. record["level_number"] .. " node " .. record["event_object"] .. " " .. record["attribute"] .. " changed: " .. record["old_value"] .. " -> " .. record["new_value"]
         end
-    elseif string.find(message, "metric") then
+    elseif event_name == "metric" then
         if #parts >= 14 then
             local old_cost_part = parts[7]
             local new_cost_part = parts[8]
@@ -121,7 +123,7 @@ function parse_events(tag, timestamp, record)
                 record["metadata"]["webhook_item_value"] = "IS-IS L" .. record["level_number"] .. " link cost changed"
             end
         end
-    elseif string.find(message, "network") then
+    elseif event_name == "network" then
         if #parts >= 14 then
             local old_cost_part = parts[7]
             local new_cost_part = parts[8]
