@@ -27,15 +27,10 @@ function parse_events(tag, timestamp, record)
             record["max_link_bw"] = parts[8]
             record["max_rsrv_link_bw"] = parts[9]
             record["temetric"] = parts[11]
-            -- v3.2.0+: srlg follows temetric as part of TE attributes, but the
-            -- watcher omits the field entirely (not even a blank one) when a
-            -- link has no SRLG, so #parts alone can't tell the two layouts
-            -- apart -- a trailing comma in the log line pads #parts by one
-            -- regardless. Sniff parts[12] instead: SRLG ids are digits/
-            -- underscores only, while event_detected_by is always a hostname,
-            -- IP or System ID, which always contains a letter or a dot.
+            -- v3.2.0+ writes srlg after temetric, empty when the link has none; older
+            -- watchers have no such column. event_detected_by is never empty or digits only.
             local offset = 0
-            if parts[12] and string.match(parts[12], "^[%d_]+$") then
+            if parts[12] and string.match(parts[12], "^[%d_]*$") then
                 local srlg = {}
                 for value in string.gmatch(parts[12], "([^_]+)") do
                     table.insert(srlg, value)
