@@ -53,13 +53,24 @@ In Pure L2 mode, and in GRE mode unless you turn it off, an eBPF filter on the w
 
 The watcher keeps the link-state database and derives each change from the database before and after an LSP arrives. Changes go to Topolograph only; the watcher does not write them to a local file.
 
-### Announcement filter in action
-If the watcher's IS-IS ever announces more than its own minimal LSP, the filter drops that LSP before it leaves the watcher.
+### Announcement filter
+A tc-BPF program on the egress of the watcher's interface (`gre1`, or `eth1` in Pure L2 mode) lets out hellos and sequence-number PDUs, and of all LSPs only the watcher's own one, with the link subnet as its only prefix. It drops any other LSP, any extra prefix, any LSP with the ATT bit and any malformed PDU, so the watcher never announces prefixes into your IS-IS domain. FRR also runs `no attached-bit send`.
 
 ![](./docs/xdp_behavior_with_two_subnets_on_frr.png)
 
 `8.8.8.8` was redistributed on the watcher and added to its announcement. The filter dropped it, and it never reached the network.
-On start the watcher prints `Announcement filter is attached to <interface>: only the watcher's own minimal LSP can leave`, or `Announcement filter is off for this watcher`.
+
+The filter node attaches the program and only then brings the interface up, so nothing leaves before the filter is on it. If it fails, the interface stays down: look for `Exited (1)` in `docker ps -a` and the reason in `docker logs <lab>-receive_only_filter`. It needs Linux kernel 5.4 or newer.
+
+To read what it dropped:
+```
+sudo ip netns exec <netns> tc filter show dev <gre1|eth1> egress   # shows "id <program id>"
+sudo bpftool prog show id <program id>                              # shows "map_ids <ids>"
+sudo bpftool map dump id <id>                                       # 13 counters
+```
+The counters are `lsp_passed`, `truncated`, `unknown_pdu`, `foreign_lsp`, `malformed_tlv`, `neighbor`, `prefix`, `attached`, `hello_passed`, `csnp_passed`, `psnp_passed`, `unknown_tlv`, `sub_tlv`.
+
+With `client.py` (Python watcher), the filter is on by default: answer `n` to `Enable XDP? [Y/n]` in GRE mode to turn it off, and `h2` then brings `gre1` up. In Pure L2 mode (`macvlan`) the filter is always on, and only point-to-point IS-IS is supported: one router on the segment, a broadcast LAN with several routers is not.
 
 ### Functional Role
 The watcher reports topology changes as they happen and Topolograph keeps them as history. Topolograph also shows the present network state and potential future outcomes.   
@@ -115,7 +126,7 @@ interface Tunnel1026
 ```
 
 ### Pure L2 (macvlan)
-The router interface sits in the same L2 segment as the watcher host's interface, runs IS-IS point-to-point and has the same MTU. The switch or hypervisor port must accept the watcher's extra MAC address (on VMware: promiscuous mode or forged transmits).
+The router interface sits in the same L2 segment as the watcher host's interface, runs IS-IS point-to-point and has the same MTU. Only point-to-point is supported: one router on the segment. The switch or hypervisor port must accept the watcher's extra MAC address (on VMware: promiscuous mode or forged transmits).
 
 FRR and Cisco IOS:
 ```
