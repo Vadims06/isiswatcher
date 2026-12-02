@@ -44,6 +44,15 @@
 #define TLV_MT_IP_REACH 235
 #define TLV_IPV6_REACH 236
 #define TLV_MT_IPV6_REACH 237
+#define TLV_AREA 1
+#define TLV_AUTH 10
+#define TLV_PROTOCOLS 129
+#define TLV_IP_INTERFACE 132
+#define TLV_TE_ROUTER_ID 134
+#define TLV_HOSTNAME 137
+#define TLV_IPV6_INTERFACE 232
+#define TLV_ROUTER_CAPABILITY 242
+#define ROUTER_CAPABILITY_LEN 5
 
 /* Larger PDUs or more TLVs than the watcher's own LSP ever carries are dropped, not skipped. */
 #define MAX_PDU_LEN 1500
@@ -63,6 +72,11 @@ enum counter {
     COUNTER_DROP_NEIGHBOR,
     COUNTER_DROP_PREFIX,
     COUNTER_DROP_ATTACHED,
+    COUNTER_HELLO_PASSED,
+    COUNTER_CSNP_PASSED,
+    COUNTER_PSNP_PASSED,
+    COUNTER_DROP_UNKNOWN_TLV,
+    COUNTER_DROP_SUB_TLV,
     COUNTER_MAX,
 };
 
@@ -106,6 +120,9 @@ static __always_inline int get_is_reach_drop(const __u8 *pdu, __u32 start, __u32
         return COUNTER_DROP_MALFORMED_TLV;
     if (11 + AT(start + 10) != length || AT(start + 6) != 0)
         return COUNTER_DROP_NEIGHBOR;
+    /* Sub-TLVs carry adjacency SIDs and TE data that routers install */
+    if (AT(start + 10) != 0)
+        return COUNTER_DROP_SUB_TLV;
     return 0;
 }
 
@@ -126,11 +143,9 @@ static __always_inline int get_ip_reach_drop(const __u8 *pdu, __u32 start, __u32
         __u32 entry_end = position + 5 + prefix_bytes;
         if (prefix_len > 32)
             return COUNTER_DROP_MALFORMED_TLV;
-        if (control & 0x40) {
-            if (entry_end + 1 > end)
-                return COUNTER_DROP_MALFORMED_TLV;
-            entry_end += 1 + AT(entry_end);
-        }
+        /* A Prefix-SID or tag on the link network is installed by routers too */
+        if (control & 0x40)
+            return COUNTER_DROP_SUB_TLV;
         if (entry_end > end)
             return COUNTER_DROP_MALFORMED_TLV;
         __u32 prefix = 0;
@@ -187,8 +202,19 @@ __attribute__((noinline)) int get_tlv_drop(__u32 type, __u32 start, __u32 length
     case TLV_IPV6_REACH:
     case TLV_MT_IPV6_REACH:
         return length ? COUNTER_DROP_PREFIX : 0;
+    case TLV_ROUTER_CAPABILITY:
+        return length == ROUTER_CAPABILITY_LEN ? 0 : COUNTER_DROP_SUB_TLV;
+    case TLV_AREA:
+    case TLV_AUTH:
+    case TLV_PROTOCOLS:
+    case TLV_IP_INTERFACE:
+    case TLV_TE_ROUTER_ID:
+    case TLV_HOSTNAME:
+    case TLV_IPV6_INTERFACE:
+        return 0;
     }
-    return 0;
+    /* Only what FRR puts in the watcher's own LSP leaves; a new TLV type may announce anything */
+    return COUNTER_DROP_UNKNOWN_TLV;
 }
 
 static __always_inline long load_pdu(struct __sk_buff *skb, __u32 base, void *to, __u32 length)
@@ -231,7 +257,7 @@ int isis_filter(struct __sk_buff *skb)
         return count(COUNTER_DROP_TRUNCATED, TC_ACT_SHOT);
 
     __u32 header_len, length_field;
-    int is_lsp = 0;
+    enum counter passed = COUNTER_LSP_PASSED;
 
     switch (pdu[4] & PDU_TYPE_MASK) {
     case PDU_P2P_IIH:
@@ -240,6 +266,7 @@ int isis_filter(struct __sk_buff *skb)
         /* The hello length field sits further in; the shortest valid hello covers it */
         header_len = (pdu[4] & PDU_TYPE_MASK) == PDU_P2P_IIH ? P2P_IIH_HEADER_LEN : LAN_IIH_HEADER_LEN;
         length_field = IIH_LENGTH_FIELD;
+        passed = COUNTER_HELLO_PASSED;
         if (load_pdu(skb, base, pdu, IIH_LENGTH_FIELD_END) < 0)
             return count(COUNTER_DROP_TRUNCATED, TC_ACT_SHOT);
         break;
@@ -247,17 +274,18 @@ int isis_filter(struct __sk_buff *skb)
     case PDU_CSNP_L2:
         header_len = CSNP_HEADER_LEN;
         length_field = SNP_LENGTH_FIELD;
+        passed = COUNTER_CSNP_PASSED;
         break;
     case PDU_PSNP_L1:
     case PDU_PSNP_L2:
         header_len = PSNP_HEADER_LEN;
         length_field = SNP_LENGTH_FIELD;
+        passed = COUNTER_PSNP_PASSED;
         break;
     case PDU_LSP_L1:
     case PDU_LSP_L2:
         header_len = LSP_HEADER_LEN;
         length_field = SNP_LENGTH_FIELD;
-        is_lsp = 1;
         break;
     default:
         return count(COUNTER_DROP_UNKNOWN_PDU, TC_ACT_SHOT);
@@ -272,8 +300,8 @@ int isis_filter(struct __sk_buff *skb)
     /* Only the PDU is read, so bytes after its length are never parsed */
     if (load_pdu(skb, base, pdu, pdu_len) < 0)
         return count(COUNTER_DROP_TRUNCATED, TC_ACT_SHOT);
-    if (!is_lsp)
-        return TC_ACT_OK;
+    if (passed != COUNTER_LSP_PASSED)
+        return count(passed, TC_ACT_OK);
     if (pdu[3] != 0 && pdu[3] != 6)
         return count(COUNTER_DROP_MALFORMED_TLV, TC_ACT_SHOT);
     /* ATT makes L1 routers send their default route to the watcher */

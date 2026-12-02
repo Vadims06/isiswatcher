@@ -235,8 +235,8 @@ What leaves `gre1`:
 | PDU | Verdict |
 |---|---|
 | Hello (IIH), CSNP, PSNP with the right header length and a PDU length that fits the packet | passes |
-| Fragment 0 of the watcher's LSP (its system id, pseudonode 0) with at most one point-to-point neighbour in all its IS-reach TLVs together and the tunnel subnet as the only prefix | passes |
-| LSP of any other system, pseudonode LSP, fragment above 0 of the watcher's LSP, a second neighbour, a truncated hello or SNP, extra IPv4 prefix, any IPv6 prefix, external IP reachability, malformed, truncated or unknown PDU | dropped |
+| Fragment 0 of the watcher's LSP (its system id, pseudonode 0) with at most one point-to-point neighbour in all its IS-reach TLVs together, the tunnel subnet as the only prefix, and only the TLVs FRR puts there (area, authentication, protocols, interface addresses, TE router ID, hostname, router capability) | passes |
+| LSP of any other system, pseudonode LSP, fragment above 0 of the watcher's LSP, a second neighbour, a truncated hello or SNP, extra IPv4 prefix, any IPv6 prefix, external IP reachability, any other TLV type (such as SRv6 locator or SID/label binding), any sub-TLV in a reachability or router capability TLV, malformed, truncated or unknown PDU | dropped |
 | Anything that is not IS-IS | passes |
 
 Known limit: the watcher never sends other systems' LSPs, so a device that has just rebooted gets nothing from it except the watcher's own LSP; it learns the topology from its other neighbours.
@@ -247,7 +247,7 @@ To check that the filter is attached and what it dropped
 ```
 sudo ip netns exec <netns> tc filter show dev gre1 egress        # shows "id <program id>"
 sudo bpftool prog show id <program id>                            # shows "map_ids <ids>"
-sudo bpftool map dump id <id>                                     # the map with 7 entries: lsp_passed, truncated, unknown_pdu, foreign_lsp, malformed_tlv, neighbor, prefix
+sudo bpftool map dump id <id>                                     # the map with 13 entries: lsp_passed, truncated, unknown_pdu, foreign_lsp, malformed_tlv, neighbor, prefix, attached, hello_passed, csnp_passed, psnp_passed, unknown_tlv, sub_tlv
 ```
 To enable/disable the filter of a watcher, set `is_filter_enabled` in its answers (on its Topolograph page, or in your answers file), run `configure.sh` or `render` again, then redeploy it
 ```
