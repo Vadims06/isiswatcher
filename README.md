@@ -255,6 +255,8 @@ sudo containerlab deploy --reconfigure -t watcher/<watcher folder>/config.yml
 ```
 Without the filter node the lab node `h2` brings `gre1` up.
 
+Filter image: `vadims06/isis-filter:v2.1.0@sha256:ce6789f0eb50600c9f531ea3956a35632f68e395068b61b6160e1d8acd10e43d`.
+
 To run the filter tests (they load the program into the host kernel from a privileged container): `filter/test/run.sh`.
 
 ## Troubleshooting

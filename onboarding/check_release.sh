@@ -24,6 +24,7 @@ $watcher_image"
 
 # check_pin <image>: an explicit tag, and Docker Hub only so one mirror prefix serves every image
 check_pin() {
+    set -- "${1%@*}"
     case "${1##*/}" in
         *:*) ;;
         *) fail "$1: pin an explicit tag"; return ;;
@@ -36,6 +37,7 @@ check_pin() {
 
 # is_published <image>
 is_published() {
+    case "$1" in *@*) docker manifest inspect "$1" >/dev/null; return ;; esac
     name=${1%:*}
     case "$name" in */*) ;; *) name=library/$name ;; esac
     curl -fsS --max-time 20 -o /dev/null "https://hub.docker.com/v2/repositories/$name/tags/${1##*:}"
