@@ -77,11 +77,7 @@ is_lab_running() {
         [ -n "$(docker ps -q --filter "name=^$1-$node\$" --filter status=running)" ] || return 1
     done
 }
-# Fingerprint of the Fluent Bit inputs, which carry tokens and must not be printed
-get_inputs_sum() {
-    cat fluentbit/watchers/*.yaml 2>/dev/null | cksum || true
-}
-# Starts what is down and leaves running watchers alone; Fluent Bit restarts only for new inputs.
+# Starts what is down and leaves running watchers alone
 start_stopped() {
     local folder down=()
     systemctl is-active --quiet "$unit_name" || { systemctl restart "$unit_name"; return; }
@@ -90,11 +86,6 @@ start_stopped() {
         [ ! -e "${folder}.pending-stop" ] || continue
         is_lab_running "$(basename "$folder")" || down+=("${folder%/}")
     done
-    if [ "$(get_inputs_sum)" != "$fluent_inputs_before" ]; then
-        docker compose --profile fluentbit up -d --force-recreate isis-fluentbit
-    else
-        docker compose --profile fluentbit up -d isis-fluentbit
-    fi
     [ ${#down[@]} -eq 0 ] || onboarding/start.sh "${down[@]}"
 }
 # Watchers taken down and not yet redeployed come back, also after Ctrl-C or a failed step
@@ -111,7 +102,6 @@ on_exit() {
     find "$checkout/watcher" -maxdepth 1 -type l -name 'watcher[0-9]*' -delete
     [ "$status" -eq 0 ] || [ "$torn_down" -eq 0 ] || start_stopped
 }
-fluent_inputs_before=$(get_inputs_sum)
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
@@ -138,22 +128,6 @@ leave_pending() {
     rm -rf "watcher/$name"
     mv "watcher/.before.$name" "watcher/$name"
     : > "watcher/$name/.pending-stop"
-}
-# Fluent Bit inputs are copied from the folders that exist, so they never name a folder that is gone
-sync_fluent_inputs() {
-    local folder
-    local input
-    mkdir -p fluentbit/watchers
-    for input in fluentbit/watchers/*.yaml; do
-        [ -e "$input" ] || continue
-        folder=watcher/$(basename "$input" .yaml)
-        # A folder from before inputs moved into it keeps its central one
-        [ -d "$folder" ] && [ ! -e "$folder/fluent-bit.yaml" ] || rm -f "$input"
-    done
-    for folder in watcher/watcher[0-9]*/; do
-        [ -e "${folder}fluent-bit.yaml" ] || continue
-        install -m 600 "${folder}fluent-bit.yaml" "fluentbit/watchers/$(basename "$folder").yaml"
-    done
 }
 # A stop that failed in an earlier run goes first, before the folders change again
 for marker in watcher/watcher[0-9]*/.pending-stop; do
@@ -213,7 +187,11 @@ while IFS='=' read -r name value; do
     [ -n "$name" ] && set_env "$name" "${value//\'/}"
 done < "$answers_dir/env"
 set_env WATCHER_VERSION "$version"
-set_env FLUENT_BIT_CONFIG onboarding.yaml
+# The watcher sends its events to Topolograph itself, so the Fluent Bit copy of an older install goes
+if grep -q "^FLUENT_BIT_CONFIG=onboarding.yaml" .env; then
+    docker compose --profile fluentbit rm -sf isis-fluentbit
+    sed -i "/^FLUENT_BIT_CONFIG=/d" .env
+fi
 registry_prefix=$(grep "^REGISTRY_PREFIX=" .env | cut -d= -f2- || true)
 image="${registry_prefix}vadims06/isis-watcher:${version}"
 
@@ -227,7 +205,6 @@ run_image() {
 run_image print-images | while read -r pinned; do
     docker image inspect "$pinned" >/dev/null 2>&1 || docker pull "$pinned"
 done
-docker compose --profile fluentbit pull --quiet isis-fluentbit
 images_ready=1
 # The old config is needed to stop a watcher whose folder the rebuild replaces or renames;
 # the copy sits beside the folders because the config reaches ../../.env by relative path
@@ -253,7 +230,8 @@ for name in "${!inode_before[@]}"; do
     stop_saved "$name" || { leave_pending "$name"; unstopped+=("watcher/$name"); }
     stopping=""
 done
-sync_fluent_inputs
+# Fluent Bit inputs carry the watcher token and nothing reads them any more
+rm -f fluentbit/watchers/*.yaml watcher/watcher[0-9]*/fluent-bit.yaml
 if [ ${#unstopped[@]} -gt 0 ]; then
     echo "Cannot stop ${unstopped[*]}, which stays as it is with nothing new for it. Fix that and run configure.sh again." >&2
     exit 1

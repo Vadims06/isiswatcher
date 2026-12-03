@@ -86,20 +86,11 @@ services:
     container_name: isis-fluentbit
     # no Docker network of its own, so none to collide with containerlab's
     network_mode: host
-    # onboarding.yaml when installed from Topolograph's Watchers page
-    command: ["-c", "/fluent-bit/etc/${FLUENT_BIT_CONFIG:-fluent-bit.yaml}"]
+    command: ["-c", "/fluent-bit/etc/fluent-bit.yaml"]
     volumes:
       - type: bind
         source: ./fluentbit/fluent-bit.yaml
         target: /fluent-bit/etc/fluent-bit.yaml
-        read_only: true
-      - type: bind
-        source: ./fluentbit/onboarding.yaml
-        target: /fluent-bit/etc/onboarding.yaml
-        read_only: true
-      - type: bind
-        source: ./fluentbit/watchers
-        target: /fluent-bit/etc/watchers
         read_only: true
       - type: bind
         source: ./fluentbit/parsers.conf
@@ -113,9 +104,6 @@ services:
         source: ./watcher/logs
         target: /home/watcher/watcher/logs
         read_only: true
-      - type: volume
-        source: fluent-bit-state
-        target: /fluent-bit/state
     environment:
       # Topolograph configuration
       # Webhook configuration
@@ -125,6 +113,3 @@ services:
     restart: unless-stopped
     profiles:
       - fluentbit  # Use profile to control which service runs
-
-volumes:
-  fluent-bit-state:
