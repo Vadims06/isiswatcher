@@ -17,7 +17,8 @@ WATCHER_SYSTEM_ID = "0002.1025.1111"
 TUNNEL_NETWORK = "10.10.25.0"
 TUNNEL_PREFIX_LEN = "24"
 INTERFACE = "gre1"
-COUNTER_NAMES = ["lsp_passed", "truncated", "unknown_pdu", "foreign_lsp", "malformed_tlv", "neighbor", "prefix", "attached"]
+COUNTER_NAMES = ["lsp_passed", "truncated", "unknown_pdu", "foreign_lsp", "malformed_tlv", "neighbor", "prefix", "attached",
+                 "hello_passed", "csnp_passed", "psnp_passed", "unknown_tlv", "sub_tlv"]
 TC_ACT_OK = 0
 TC_ACT_SHOT = 2
 PASS, DROP = "PASS", "DROP"
@@ -72,7 +73,7 @@ FRR_TLVS = [
     make_tlv(1, b"\x03\x49\x00\x01"),
     make_tlv(137, b"watcher"),
     make_tlv(134, bytes([192, 168, 77, 1])),
-    make_tlv(242, bytes([192, 168, 77, 1, 0, 0, 0])),
+    make_tlv(242, bytes([192, 168, 77, 1, 0])),
     make_tlv(22, make_is_entry()),
     make_tlv(132, bytes([192, 168, 77, 1])),
     make_tlv(135, make_prefix_entry("10.10.25.0", 24)),
@@ -117,19 +118,19 @@ CASES = [
     ("own L1 LSP, IS-type bits only", make_lsp(FRR_TLVS, pdu_type=LSP_L1, flags=0x01), PASS, "lsp_passed"),
     ("own L2 LSP with overload bit", make_lsp(FRR_TLVS, flags=0x07), PASS, "lsp_passed"),
     ("own LSP with no TLVs (header-only, purge) [over-strict header-only rule]", make_lsp(), PASS, "lsp_passed"),
-    ("own prefix with a sub-TLV is read by length", make_lsp([make_tlv(135, make_prefix_entry("10.10.25.0", 24, b"\x01\x01\x07"))]), PASS, "lsp_passed"),
+    ("own prefix with a Prefix-SID sub-TLV", make_lsp([make_tlv(135, make_prefix_entry("10.10.25.0", 24, b"\x03\x06\x40\x00\x00\x00\x00\x64"))]), DROP, "sub_tlv"),
     ("foreign TLV in a trailer after the PDU is not parsed [loop bounded by packet end]",
      make_lsp(FRR_TLVS, trailer=FOREIGN_TLV_135), PASS, "lsp_passed"),
     ("zero padding after the PDU", make_lsp(FRR_TLVS, trailer=bytes(16)), PASS, "lsp_passed"),
     ("MT IS reach to one neighbour", make_lsp([make_tlv(222, b"\x00\x02" + make_is_entry())]), PASS, "lsp_passed"),
     ("MT IP reach with the tunnel prefix", make_lsp([make_tlv(235, b"\x00\x02" + make_prefix_entry("10.10.25.0", 24))]), PASS, "lsp_passed"),
     ("narrow IP reach with the tunnel prefix", make_lsp([make_tlv(128, bytes([10, 0x80, 0x80, 0x80, 10, 10, 25, 0, 255, 255, 255, 0]))]), PASS, "lsp_passed"),
-    ("point-to-point hello", make_hello(), PASS, None),
-    ("LAN hello L1", make_lan_hello(), PASS, None),
-    ("CSNP listing another router's LSP", make_snp(CSNP_L2, 33, make_tlv(9, LSP_ENTRY)), PASS, None),
-    ("PSNP listing another router's LSP", make_snp(PSNP_L2, 17, make_tlv(9, LSP_ENTRY)), PASS, None),
-    ("PSNP with no TLVs, exactly its 17-byte header", make_snp(PSNP_L2, 17, b""), PASS, None),
-    ("CSNP with no TLVs, exactly its 33-byte header", make_snp(CSNP_L2, 33, b""), PASS, None),
+    ("point-to-point hello", make_hello(), PASS, "hello_passed"),
+    ("LAN hello L1", make_lan_hello(), PASS, "hello_passed"),
+    ("CSNP listing another router's LSP", make_snp(CSNP_L2, 33, make_tlv(9, LSP_ENTRY)), PASS, "csnp_passed"),
+    ("PSNP listing another router's LSP", make_snp(PSNP_L2, 17, make_tlv(9, LSP_ENTRY)), PASS, "psnp_passed"),
+    ("PSNP with no TLVs, exactly its 17-byte header", make_snp(PSNP_L2, 17, b""), PASS, "psnp_passed"),
+    ("CSNP with no TLVs, exactly its 33-byte header", make_snp(CSNP_L2, 33, b""), PASS, "csnp_passed"),
 
     ("another router's LSP", make_lsp(FRR_TLVS, system_id=OTHER_ROUTER), DROP, "foreign_lsp"),
     ("system id differs in the last byte only", make_lsp(FRR_TLVS, system_id=bytes.fromhex("000210251112")), DROP, "foreign_lsp"),
@@ -149,7 +150,7 @@ CASES = [
     ("attached bit on an L1 LSP, which L1 routers read as a default route", make_lsp(FRR_TLVS, pdu_type=LSP_L1, flags=0x08), DROP, "attached"),
     ("attached bit on an L2 LSP", make_lsp(FRR_TLVS, flags=0x09), DROP, "attached"),
     ("expense attached bit", make_lsp(FRR_TLVS, pdu_type=LSP_L1, flags=0x20), DROP, "attached"),
-    ("foreign prefix with a sub-TLV", make_lsp([make_tlv(135, make_prefix_entry("8.8.8.8", 32, b"\x01\x01\x07"))]), DROP, "prefix"),
+    ("foreign prefix with a sub-TLV", make_lsp([make_tlv(135, make_prefix_entry("8.8.8.8", 32, b"\x01\x01\x07"))]), DROP, "sub_tlv"),
     ("narrow IP reach, foreign prefix", make_lsp([make_tlv(128, bytes([10, 0x80, 0x80, 0x80, 8, 8, 8, 8, 255, 255, 255, 255]))]), DROP, "prefix"),
     ("external IP reach", make_lsp([make_tlv(130, bytes([10, 0x80, 0x80, 0x80, 10, 10, 25, 0, 255, 255, 255, 0]))]), DROP, "prefix"),
     ("MT IP reach, foreign prefix", make_lsp([make_tlv(235, b"\x00\x02" + make_prefix_entry("8.8.8.8", 32))]), DROP, "prefix"),
@@ -160,6 +161,13 @@ CASES = [
     ("MT IS reach with two neighbours", make_lsp([make_tlv(222, b"\x00\x02" + make_is_entry() + make_is_entry(OTHER_ROUTER))]), DROP, "neighbor"),
     ("two IS reach TLVs with one different neighbour each", make_lsp([make_tlv(22, make_is_entry()), make_tlv(22, make_is_entry(OTHER_ROUTER))]), DROP, "neighbor"),
     ("IS reach and MT IS reach with different neighbours", make_lsp([make_tlv(22, make_is_entry()), make_tlv(222, b"\x00\x02" + make_is_entry(OTHER_ROUTER))]), DROP, "neighbor"),
+    ("SRv6 locator", make_lsp(FRR_TLVS + [make_tlv(27, bytes([0, 2]) + struct.pack(">IBB", 10, 0, 64) + bytes(8) + b"\x00")]), DROP, "unknown_tlv"),
+    ("SID/label binding", make_lsp(FRR_TLVS + [make_tlv(149, bytes([0, 0, 32]) + bytes([8, 8, 8, 8]))]), DROP, "unknown_tlv"),
+    ("multi-topology SID/label binding", make_lsp(FRR_TLVS + [make_tlv(150, bytes([0, 2, 0, 0, 32]) + bytes([8, 8, 8, 8]))]), DROP, "unknown_tlv"),
+    ("router capability with an SR sub-TLV", make_lsp([make_tlv(242, bytes([192, 168, 77, 1, 0, 2, 9, 0xc0, 0, 0, 100, 1, 3, 0, 0x3e, 0x80]))]), DROP, "sub_tlv"),
+    ("neighbour with an adjacency SID sub-TLV", make_lsp([make_tlv(22, make_is_entry(sub_tlvs=bytes([31, 5, 0x30, 0, 0, 0x3e, 0x80])))]), DROP, "sub_tlv"),
+    ("MT neighbour with a sub-TLV", make_lsp([make_tlv(222, b"\x00\x02" + make_is_entry(sub_tlvs=bytes([6, 4, 10, 10, 25, 1])))]), DROP, "sub_tlv"),
+    ("own MT prefix with a sub-TLV", make_lsp([make_tlv(235, b"\x00\x02" + make_prefix_entry("10.10.25.0", 24, b"\x01\x01\x07"))]), DROP, "sub_tlv"),
     ("narrow-metric IS reach", make_lsp([make_tlv(2, b"\x00" + bytes([10, 0x80, 0x80, 0x80]) + DEVICE + b"\x00")]), DROP, "neighbor"),
 
     ("PSNP one byte short of its header", make_snp(PSNP_L2, 17, b"")[:16], DROP, "truncated"),

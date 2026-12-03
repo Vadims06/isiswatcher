@@ -235,25 +235,27 @@ What leaves `gre1`:
 | PDU | Verdict |
 |---|---|
 | Hello (IIH), CSNP, PSNP with the right header length and a PDU length that fits the packet | passes |
-| Fragment 0 of the watcher's LSP (its system id, pseudonode 0) with at most one point-to-point neighbour in all its IS-reach TLVs together and the tunnel subnet as the only prefix | passes |
-| LSP of any other system, pseudonode LSP, fragment above 0 of the watcher's LSP, a second neighbour, a truncated hello or SNP, extra IPv4 prefix, any IPv6 prefix, external IP reachability, malformed, truncated or unknown PDU | dropped |
+| Fragment 0 of the watcher's LSP (its system id, pseudonode 0) with at most one point-to-point neighbour in all its IS-reach TLVs together, the tunnel subnet as the only prefix, and only the TLVs FRR puts there (area, authentication, protocols, interface addresses, TE router ID, hostname, router capability) | passes |
+| LSP of any other system, pseudonode LSP, fragment above 0 of the watcher's LSP, a second neighbour, a truncated hello or SNP, extra IPv4 prefix, any IPv6 prefix, external IP reachability, any other TLV type (such as SRv6 locator or SID/label binding), any sub-TLV in a reachability or router capability TLV, malformed, truncated or unknown PDU | dropped |
 | Anything that is not IS-IS | passes |
 
 Known limit: the watcher never sends other systems' LSPs, so a device that has just rebooted gets nothing from it except the watcher's own LSP; it learns the topology from its other neighbours.
 
-The filter node `receive_only_filter` runs once in the FRR network namespace, attaches the program and brings `gre1` up, so nothing leaves the tunnel before the filter is on it. If it fails, `gre1` stays down. containerlab does not report a failed filter node: the sign is `gre1` staying down and the filter container `Exited (1)` in `docker ps -a`, with the reason in `docker logs <lab>-receive_only_filter`. The filter is off by default. It needs Linux kernel 5.4 or newer and was tested on 5.15.
+The node `netns` holds the watcher's network namespace. The filter node `receive_only_filter` runs once in it, attaches the program and brings `gre1` (or `eth1` in macvlan mode) up; FRR (`router`) starts only after that, so nothing leaves before the filter is on the link. If the filter fails, the link stays down and FRR does not start. containerlab does not report a failed filter node: the sign is `gre1` staying down and the filter container `Exited (1)` in `docker ps -a`, with the reason in `docker logs <lab>-receive_only_filter`. The filter is off by default. It needs Linux kernel 5.4 or newer and was tested on 5.15.
 
 To check that the filter is attached and what it dropped
 ```
-sudo ip netns exec <netns> tc filter show dev gre1 egress        # shows "id <program id>"
+sudo ip netns exec <watcher folder>-netns tc filter show dev gre1 egress        # shows "id <program id>"
 sudo bpftool prog show id <program id>                            # shows "map_ids <ids>"
-sudo bpftool map dump id <id>                                     # the map with 7 entries: lsp_passed, truncated, unknown_pdu, foreign_lsp, malformed_tlv, neighbor, prefix
+sudo bpftool map dump id <id>                                     # the map with 13 entries: lsp_passed, truncated, unknown_pdu, foreign_lsp, malformed_tlv, neighbor, prefix, attached, hello_passed, csnp_passed, psnp_passed, unknown_tlv, sub_tlv
 ```
 To enable/disable the filter of a watcher, set `is_filter_enabled` in its answers (on its Topolograph page, or in your answers file), run `configure.sh` or `render` again, then redeploy it
 ```
 sudo containerlab deploy --reconfigure -t watcher/<watcher folder>/config.yml
 ```
 Without the filter node the lab node `h2` brings `gre1` up.
+
+Filter image: `vadims06/isis-filter:v2.1.0@sha256:ce6789f0eb50600c9f531ea3956a35632f68e395068b61b6160e1d8acd10e43d`.
 
 To run the filter tests (they load the program into the host kernel from a privileged container): `filter/test/run.sh`.
 
