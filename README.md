@@ -169,7 +169,7 @@ The watcher prints what it waits for. Typical lines:
 * The watcher exits saying the token ended or was refused. Start it again from the **+ Add watcher** page with a new one-time code.
 
 ## Other integrations
-These integrations have been used with IS-IS Watcher 3.x and its docker compose setup, described in the [3.3.0 README](https://github.com/Vadims06/isiswatcher/blob/v3.3.0/README.md). Watcher 4.0.0 sends events to Topolograph only.
+These integrations have been used with IS-IS Watcher 3.x and its docker compose setup, described in the [3.x README](https://github.com/Vadims06/isiswatcher/blob/v3/README.md) (Python watcher for Topolograph 2.x, branch `v3`). Watcher 4.0.0 sends events to Topolograph only.
 
 * **Kibana**: browse and filter IS-IS topology change logs, build dashboards.
 
