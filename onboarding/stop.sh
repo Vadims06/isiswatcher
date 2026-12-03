@@ -47,5 +47,4 @@ for config in watcher/watcher[0-9]*/config.yml; do
     [ -e "$config" ] || continue
     containerlab destroy -t "$config" || status=1
 done
-docker compose --profile fluentbit stop isis-fluentbit || status=1
 exit $status

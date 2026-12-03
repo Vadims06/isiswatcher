@@ -20,7 +20,7 @@ FAKES = {
     "curl": 'out=""; timed=""; while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; -w) timed=1;; esac; shift; done; '
             '[ "$CURL_FAILS" = 1 ] && exit 7; [ -z "$out" ] || echo "{}" > "$out"; [ -z "$timed" ] || echo 200',
     "containerlab": 'echo "$*" >> "$LOG_DIR/containerlab"; [ -z "$UNSTOPPABLE" ] || case "$*" in *destroy*"$UNSTOPPABLE"*) exit 1;; esac; exit 0',
-    "docker": 'case "$*" in "run "*render*) eval "$REBUILD";; ps*label=containerlab=*) echo abc;; esac; exit 0',
+    "docker": 'echo "$*" >> "$LOG_DIR/docker"; case "$*" in "run "*render*) eval "$REBUILD";; ps*label=containerlab=*) echo abc;; esac; exit 0',
 }
 
 
@@ -33,19 +33,18 @@ def write_watcher(folder, name, watcher_id, with_marker=False):
         (folder / ".pending-stop").touch()
 
 
-def run_configure(tmp_path, folders, rebuild="", unstoppable="", curl_fails=False, legacy=()):
+def run_configure(tmp_path, folders, rebuild="", unstoppable="", curl_fails=False, env=""):
     shutil.copy(REPO_ROOT / "configure.sh", tmp_path / "configure.sh")
     shutil.copytree(REPO_ROOT / "onboarding", tmp_path / "onboarding", dirs_exist_ok=True)
     (tmp_path / "VERSION").write_text("1.0\n")
     (tmp_path / ".env.template").write_text("REGISTRY_PREFIX=\n")
+    if env:
+        (tmp_path / ".env").write_text(env)
     (tmp_path / "watcher").mkdir()
     (tmp_path / "fluentbit" / "watchers").mkdir(parents=True)
-    (tmp_path / "fluentbit" / "watchers" / f"{RENAMED}.yaml").write_text("stale\n")
     for name, (watcher_id, with_marker) in folders.items():
         write_watcher(tmp_path / "watcher" / name, name, watcher_id, with_marker)
         (tmp_path / "fluentbit" / "watchers" / f"{name}.yaml").write_text(f"input of {name}\n")
-        if name in legacy:
-            (tmp_path / "watcher" / name / "fluent-bit.yaml").unlink()
     bin_path = tmp_path / "bin"
     bin_path.mkdir()
     for name, body in FAKES.items():
@@ -80,9 +79,6 @@ def test_failed_stop_keeps_old_folder_and_deploys_no_replacement(tmp_path):
     assert f"deploy --reconfigure -t watcher/{RENAMED}/config.yml" not in logged
     assert f"deploy --reconfigure -t watcher/{OLD}/config.yml" not in logged
     assert f"deploy --reconfigure -t watcher/{SIBLING_RENAMED}/config.yml" in logged
-    # Fluent Bit inputs are exactly the folders that exist now
-    assert sorted(path.name for path in (tmp_path / "fluentbit" / "watchers").iterdir()) == [
-        f"{OLD}.yaml", f"{SIBLING_RENAMED}.yaml"]
 
 
 @pytest.mark.parametrize("unstoppable, exit_code, marker_left", [("", 1, False), ("watcher1", 1, True)])
@@ -97,11 +93,23 @@ def test_pending_stop_is_retried_first(tmp_path, unstoppable, exit_code, marker_
     assert (OLD in result.stderr) == marker_left
 
 
-def test_input_of_folder_without_its_own_is_kept(tmp_path):
-    result = run_configure(tmp_path, {OLD: ("a" * 24, False)}, legacy=(OLD,))
+def test_fluent_bit_delivery_to_topolograph_is_removed(tmp_path):
+    # the watcher sends its events to Topolograph itself; a second copy through Fluent Bit doubled them
+    result = run_configure(tmp_path, {OLD: ("a" * 24, False), SIBLING: ("b" * 24, False)},
+                           env="REGISTRY_PREFIX=\nFLUENT_BIT_CONFIG=onboarding.yaml\n")
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "fluentbit" / "watchers" / f"{OLD}.yaml").read_text() == f"input of {OLD}\n"
+    assert "--profile fluentbit rm -sf isis-fluentbit" in (tmp_path / "docker").read_text()
+    assert list((tmp_path / "fluentbit" / "watchers").iterdir()) == []
+    assert list((tmp_path / "watcher").glob("*/fluent-bit.yaml")) == []
+    assert "FLUENT_BIT_CONFIG" not in (tmp_path / ".env").read_text()
+
+
+def test_fluent_bit_of_a_manual_install_is_left_alone(tmp_path):
+    result = run_configure(tmp_path, {OLD: ("a" * 24, False)})
+
+    assert result.returncode == 0, result.stderr
+    assert "isis-fluentbit" not in (tmp_path / "docker").read_text()
 
 
 def run_stop(tmp_path, docker, iptables):

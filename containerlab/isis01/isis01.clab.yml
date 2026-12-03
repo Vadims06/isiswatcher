@@ -36,7 +36,7 @@ topology:
             - node: router6
               stage: create
       env:
-        WATCHER_LOGFILE: "/home/watcher/watcher/logs/watcher.log"
+        WATCHER_LOGFILE: "/home/watcher/watcher/logs/watcher1.isis.log"
         FRR_HOST: "127.0.0.1"
         # FRR_PORT: "2608"
         ASN: 65100
@@ -44,7 +44,7 @@ topology:
         AREA_NUM: '49.0001'
         WATCHER_INTERFACE: "eth1"
       binds:
-        - watcher/logs/watcher1.isis.log:/home/watcher/watcher/logs/watcher.log
+        - watcher/logs:/home/watcher/watcher/logs
     router1:
       kind: linux
       image: vadims06/frr:v10.8_srlg
