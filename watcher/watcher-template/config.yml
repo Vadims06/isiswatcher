@@ -8,7 +8,7 @@ topology:
   nodes:
     isis-watcher:
       kind: linux
-      image: vadims06/isis-watcher:latest
+      image: vadims06/isis-watcher:v3.4.0
       network-mode: container:netns
       env:
         WATCHER_LOGFILE: "/home/watcher/watcher/logs/watcher.log" # Watcher -> Export. default is local dir logs/watcher.log

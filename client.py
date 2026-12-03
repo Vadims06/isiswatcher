@@ -549,7 +549,7 @@ class WATCHER_CONFIG:
         # isis-watcher node (BGP mode)
         # Ensure we have a clean node structure
         watcher_node = watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]
-        watcher_node['image'] = 'vadims06/isis-watcher:latest'
+        watcher_node['image'] = 'vadims06/isis-watcher:v3.4.0'
         watcher_node['network-mode'] = f"container:{self.BGPLSWATCHER_NODE_NAME}"
         # Remove any existing entrypoint/cmd to avoid conflicts
         if 'entrypoint' in watcher_node:
