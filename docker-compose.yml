@@ -55,7 +55,7 @@ services:
       - logstash
   
   isis-logstash-index-creator:
-    image: vadims06/isis-watcher:latest
+    image: vadims06/isis-watcher:v3.4.0
     container_name: isis-logstash-index-creator
     volumes:
       - type: bind

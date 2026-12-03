@@ -36,10 +36,12 @@ class WATCHER_CONFIG:
     WATCHER_TEMPLATE_FOLDER_NAME = "watcher-template"
     WATCHER_CONFIG_FILE = "config.yml"
     ROUTER_NODE_NAME = "router"
-    ROUTER_ISIS_SYSTEMID = "{area_num}.{watcher_num}.{gre_num}.1111.00"
+    NETNS_NODE_NAME = "netns"
     WATCHER_NODE_NAME = "isis-watcher"
     ISIS_FILTER_NODE_NAME = "receive_only_filter"
-    ISIS_FILTER_NODE_IMAGE = "vadims06/isis-filter-xdp:latest"
+    MACVLAN_INTERFACE_NAME = "eth1"
+    GRE_INTERFACE_NAME = "gre1"
+    ISIS_FILTER_NODE_IMAGE = "vadims06/isis-filter:v2.1.0@sha256:ce6789f0eb50600c9f531ea3956a35632f68e395068b61b6160e1d8acd10e43d"
     LOGROTATION_NODE_NAME = "logrotation"
     LOGROTATION_IMAGE = "vadims06/docker-logrotate:v1.0.0"
     BGPLSWATCHER_NODE_NAME = "bgplswatcher"
@@ -48,19 +50,21 @@ class WATCHER_CONFIG:
     def __init__(self, watcher_num, protocol="isis"):
         self.watcher_num = watcher_num
         # default
-        self.connection_mode = "gre"  # "gre" or "bgpls"
+        self.connection_mode = "gre"  # "gre", "macvlan" or "bgpls"
         self.gre_tunnel_network_device_ip = ""
         self.gre_tunnel_ip_w_mask_network_device = ""
         self.gre_tunnel_ip_w_mask_watcher = ""
         self.gre_tunnel_number = 0
         self.isis_area_num = ""
         self.host_interface_device_ip = ""
+        self.macvlan_parent_interface = ""
+        self.macvlan_ip_w_mask_watcher = ""
         self.protocol = protocol
         self.asn = 0
         self.organisation_name = ""
         self.watcher_name = ""
         self.topolograph_api_token = ""
-        self.enable_xdp = False
+        self.enable_xdp = True
         self.enable_topolograph = False
         # BGP-LS specific attributes
         self.bgpls_router_ip = ""
@@ -93,15 +97,17 @@ class WATCHER_CONFIG:
 
     def import_from(self, watcher_num):
         """
-        Browse a folder directory and find a folder with watcher num. Parse GRE tunnel or BGP-LS
+        Browse a folder directory and find a folder with watcher num. Parse GRE tunnel, macvlan or BGP-LS
         """
-        # watcher1-gre1025-ospf or watcher1-bgpls-isis
+        # watcher1-gre1025-ospf, watcher1-mv-ens192-100-isis or watcher1-bgpls-isis
         watcher_re_gre = re.compile(r"(?P<name>[a-zA-Z]+)(?P<watcher_num>\d+)-gre(?P<gre_num>\d+)(-(?P<proto>[a-zA-Z]+))?")
         watcher_re_bgpls = re.compile(r"(?P<name>[a-zA-Z]+)(?P<watcher_num>\d+)-bgpls(-(?P<proto>[a-zA-Z]+))?")
+        watcher_re_macvlan = re.compile(r"(?P<name>[a-zA-Z]+)(?P<watcher_num>\d+)-mv-(?P<parent>.+)-(?P<proto>[a-zA-Z]+)$")
         for file in self.get_existed_watchers():
             watcher_match_gre = watcher_re_gre.match(file)
             watcher_match_bgpls = watcher_re_bgpls.match(file)
-            watcher_match = watcher_match_gre or watcher_match_bgpls
+            watcher_match_macvlan = watcher_re_macvlan.match(file)
+            watcher_match = watcher_match_gre or watcher_match_bgpls or watcher_match_macvlan
             if watcher_match and watcher_match.groupdict().get("watcher_num", "") == str(watcher_num):
                 # these two attributes are needed to build paths
                 self.protocol = watcher_match.groupdict().get("proto") if watcher_match.groupdict().get("proto") else self.protocol
@@ -110,6 +116,9 @@ class WATCHER_CONFIG:
                     self.gre_tunnel_number = int(watcher_match.groupdict().get("gre_num", 0))
                 elif watcher_match_bgpls:
                     self.connection_mode = "bgpls"
+                else:
+                    self.connection_mode = "macvlan"
+                    self.macvlan_parent_interface = watcher_match.group("parent")
                 for label, value in self.watcher_config_file_yml.get('topology', {}).get('defaults', {}).get('labels', {}).items():
                     setattr(self, label, value)
                 break
@@ -167,8 +176,34 @@ class WATCHER_CONFIG:
     def watcher_folder_name(self):
         if self.connection_mode == "bgpls":
             return f"watcher{self.watcher_num}-bgpls-{self.protocol}"
+        elif self.connection_mode == "macvlan":
+            parent_interface_short = re.sub(r"[^a-zA-Z0-9]+", "-", self.macvlan_parent_interface)
+            return f"watcher{self.watcher_num}-mv-{parent_interface_short}-{self.protocol}"
         else:
             return f"watcher{self.watcher_num}-gre{self.gre_tunnel_number}-{self.protocol}"
+
+    @property
+    def watcher_system_id(self):
+        """ Shared by FRR and the filter; on macvlan the address keeps it unique across hosts """
+        if self.connection_mode == "macvlan":
+            address_hex = ipaddress.ip_interface(self.macvlan_ip_w_mask_watcher).ip.packed.hex()
+            return f"1111.{address_hex[:4]}.{address_hex[4:]}"
+        return f"{str(self.watcher_num).zfill(4)}.{str(self.gre_tunnel_number).zfill(4)}.1111"
+
+    @property
+    def interface_name(self):
+        return self.MACVLAN_INTERFACE_NAME if self.connection_mode == "macvlan" else self.GRE_INTERFACE_NAME
+
+    @property
+    def filter_env(self):
+        link_ip_w_mask_watcher = self.macvlan_ip_w_mask_watcher if self.connection_mode == "macvlan" else self.gre_tunnel_ip_w_mask_watcher
+        link_network = ipaddress.ip_interface(link_ip_w_mask_watcher).network
+        return {
+            'FILTER_INTERFACE': self.interface_name,
+            'WATCHER_SYSTEM_ID': self.watcher_system_id,
+            'TUNNEL_NETWORK': str(link_network.network_address),
+            'TUNNEL_PREFIX_LEN': str(link_network.prefixlen),
+        }
 
     @property
     def watcher_log_file_name(self):
@@ -238,12 +273,12 @@ class WATCHER_CONFIG:
     def netns_name(self):
         watcher_config_yml = self.watcher_config_template_yml
         if not watcher_config_yml.get("prefix"):
-            return f"clab-{self.watcher_folder_name}-{self.ROUTER_NODE_NAME}"
+            return f"clab-{self.watcher_folder_name}-{self.NETNS_NODE_NAME}"
         elif watcher_config_yml["prefix"] == "__lab-name":
-            return f"{self.watcher_folder_name}-{self.ROUTER_NODE_NAME}"
+            return f"{self.watcher_folder_name}-{self.NETNS_NODE_NAME}"
         elif watcher_config_yml["prefix"] != "":
-            return f"{watcher_config_yml['prefix']}-{self.watcher_folder_name}-{self.ROUTER_NODE_NAME}"
-        return self.ROUTER_NODE_NAME
+            return f"{watcher_config_yml['prefix']}-{self.watcher_folder_name}-{self.NETNS_NODE_NAME}"
+        return self.NETNS_NODE_NAME
 
     @staticmethod
     def do_check_ip(ip_address_w_mask):
@@ -348,7 +383,6 @@ class WATCHER_CONFIG:
         if self.connection_mode == "bgpls":
             self.create_folder_with_settings_bgpls()
             return
-        # GRE mode (existing implementation)
         # watcher folder
         os.mkdir(self.watcher_folder_path)
         # isis-watcher folder
@@ -375,12 +409,10 @@ class WATCHER_CONFIG:
         # frr.conf
         frr_template = env.get_template("frr.template")
         frr_config = frr_template.render(
-            system_id=self.ROUTER_ISIS_SYSTEMID.format(
-                area_num=str(self.isis_area_num).zfill(4),
-                watcher_num=str(self.watcher_num).zfill(4),
-                gre_num=str(self.gre_tunnel_number).zfill(4),
-            ),
+            system_id=f"{str(self.isis_area_num).zfill(4)}.{self.watcher_system_id}.00",
             watcher_name=self.watcher_folder_name,
+            interface_name=self.interface_name,
+            macvlan_ip_w_mask_watcher=self.macvlan_ip_w_mask_watcher if self.connection_mode == "macvlan" else "",
         )
         with open(os.path.join(self.router_folder_path, "frr.conf"), "w") as f:
             f.write(frr_config)
@@ -393,44 +425,67 @@ class WATCHER_CONFIG:
         watcher_config_yml = self.watcher_config_template_yml
         watcher_config_yml["name"] = self.watcher_folder_name
         # remember user input for further user, i.e diagnostic
-        watcher_config_yml['topology']['defaults'].setdefault('labels', {}).update({'gre_num': int(self.gre_tunnel_number)})
-        watcher_config_yml['topology']['defaults']['labels'].update({'gre_tunnel_network_device_ip': self.gre_tunnel_network_device_ip})
-        watcher_config_yml['topology']['defaults']['labels'].update({'gre_tunnel_ip_w_mask_network_device': self.gre_tunnel_ip_w_mask_network_device})
-        watcher_config_yml['topology']['defaults']['labels'].update({'gre_tunnel_ip_w_mask_watcher': self.gre_tunnel_ip_w_mask_watcher})
+        watcher_config_yml['topology']['defaults'].setdefault('labels', {})
+        if self.connection_mode == "macvlan":
+            watcher_config_yml['topology']['defaults']['labels'].update({'connection_mode': 'macvlan'})
+            watcher_config_yml['topology']['defaults']['labels'].update({'macvlan_parent_interface': self.macvlan_parent_interface})
+            watcher_config_yml['topology']['defaults']['labels'].update({'macvlan_ip_w_mask_watcher': self.macvlan_ip_w_mask_watcher})
+        else:
+            watcher_config_yml['topology']['defaults']['labels'].update({'gre_num': int(self.gre_tunnel_number)})
+            watcher_config_yml['topology']['defaults']['labels'].update({'gre_tunnel_network_device_ip': self.gre_tunnel_network_device_ip})
+            watcher_config_yml['topology']['defaults']['labels'].update({'gre_tunnel_ip_w_mask_network_device': self.gre_tunnel_ip_w_mask_network_device})
+            watcher_config_yml['topology']['defaults']['labels'].update({'gre_tunnel_ip_w_mask_watcher': self.gre_tunnel_ip_w_mask_watcher})
         watcher_config_yml['topology']['defaults']['labels'].update({'area_num': self.isis_area_num})
         watcher_config_yml['topology']['defaults']['labels'].update({'asn': self.asn})
         watcher_config_yml['topology']['defaults']['labels'].update({'organisation_name': self.organisation_name})
         watcher_config_yml['topology']['defaults']['labels'].update({'watcher_name': self.watcher_name})
         # Config
-        watcher_config_yml['topology']['nodes']['h1']['exec'] = self.exec_cmds()
-        watcher_config_yml['topology']['links'] = [{'endpoints': [f'{self.ROUTER_NODE_NAME}:veth1', f'host:{self.host_veth}']}]
+        if self.connection_mode == "macvlan":
+            # created down in the FRR namespace, only the filter brings it up; private: watchers on one parent never see each other
+            watcher_config_yml['topology']['nodes']['h1']['exec'] = [
+                f'ip link add link {self.macvlan_parent_interface} name {self.MACVLAN_INTERFACE_NAME} netns {self.netns_name} type macvlan mode private']
+            watcher_config_yml['topology'].pop('links', None)
+        else:
+            watcher_config_yml['topology']['nodes']['h1']['exec'] = self.exec_cmds()
+            watcher_config_yml['topology']['links'] = [{'endpoints': [f'{self.NETNS_NODE_NAME}:veth1', f'host:{self.host_veth}']}]
         # Watcher
-        watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['network-mode'] = f"container:{self.ROUTER_NODE_NAME}"
+        watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['network-mode'] = f"container:{self.NETNS_NODE_NAME}"
         watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['binds'].append(f"../logs/{self.watcher_log_file_name}:/home/watcher/watcher/logs/watcher.log")
         watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME].update({'env': {'ASN': self.asn}})
         watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_NAME': self.watcher_name})
         watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'AREA_NUM': self.isis_area_num})
-        watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_INTERFACE': "veth1"})
+        watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_INTERFACE': self.MACVLAN_INTERFACE_NAME if self.connection_mode == "macvlan" else "veth1"})
         watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_LOGFILE': "/home/watcher/watcher/logs/watcher.log"})
-        watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'PEER_ID': self.gre_tunnel_network_device_ip}) # for BGP-LS backward compatibility
-        watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_IP': self.host_interface_device_ip})
+        if self.connection_mode == "macvlan":
+            watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_IP': self.do_check_ip(self.macvlan_ip_w_mask_watcher)})
+        else:
+            watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'PEER_ID': self.gre_tunnel_network_device_ip}) # for BGP-LS backward compatibility
+            watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'WATCHER_IP': self.host_interface_device_ip})
         watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]['env'].update({'TOPOLOGRAPH_API_TOKEN': self.topolograph_api_token})
         # Logrotation
         watcher_config_yml['topology']['nodes'][self.LOGROTATION_NODE_NAME]['image'] = self.LOGROTATION_IMAGE
         watcher_config_yml['topology']['nodes'][self.LOGROTATION_NODE_NAME].setdefault('binds', []).append(f"../logs/{self.watcher_log_file_name}:/logs/watcher.log")
-        # IS-IS XDP filter, listen only
-        if self.enable_xdp:
-            watcher_config_yml['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]['image'] = self.ISIS_FILTER_NODE_IMAGE
-            watcher_config_yml['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]['network-mode'] = "host"
-            watcher_config_yml['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]['env']['VTAP_HOST_INTERFACE'] = self.host_veth
-        else:
-            del watcher_config_yml['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]
-            for d in watcher_config_yml['topology']['nodes']['h2']['stages']['create']['wait-for']:
-                if d.get("node") == self.ISIS_FILTER_NODE_NAME:
-                    d['node'] = 'h1'
-        # Enable GRE after XDP filter
-        watcher_config_yml['topology']['nodes']['h2']['exec'] = [f'sudo ip netns exec {self.netns_name} ip link set up dev gre1']
+        self.set_filter(watcher_config_yml, is_enabled=self.connection_mode == "macvlan" or self.enable_xdp)
         self._do_save_watcher_config_file(watcher_config_yml)
+
+    def set_filter(self, watcher_config_yml, is_enabled):
+        """ FRR starts after whatever brings the interface up: the filter, or h2 without it """
+        template_nodes = self.watcher_config_template_yml['topology']['nodes']
+        nodes = watcher_config_yml['topology']['nodes']
+        if self.NETNS_NODE_NAME not in nodes:
+            raise ValueError("This watcher was created by an older client.py: remove it and add it again")
+        if is_enabled:
+            nodes[self.ISIS_FILTER_NODE_NAME] = template_nodes[self.ISIS_FILTER_NODE_NAME]
+            nodes[self.ISIS_FILTER_NODE_NAME]['image'] = self.ISIS_FILTER_NODE_IMAGE
+            nodes[self.ISIS_FILTER_NODE_NAME]['env'].update(self.filter_env)
+            nodes.pop('h2', None)
+            wait_for_node = {'node': self.ISIS_FILTER_NODE_NAME, 'stage': 'exit'}
+        else:
+            nodes.pop(self.ISIS_FILTER_NODE_NAME, None)
+            nodes['h2'] = template_nodes['h2']
+            nodes['h2']['exec'] = [f'sudo ip netns exec {self.netns_name} ip link set up dev {self.GRE_INTERFACE_NAME}']
+            wait_for_node = {'node': 'h2', 'stage': 'create'}
+        nodes[self.ROUTER_NODE_NAME]['stages']['create']['wait-for'] = [wait_for_node]
 
     def create_folder_with_settings_bgpls(self):
         """Create folder structure and config for BGP-LS mode"""
@@ -460,6 +515,7 @@ class WATCHER_CONFIG:
             del watcher_config_yml['topology']['nodes']['h1']
         if 'h2' in watcher_config_yml['topology']['nodes']:
             del watcher_config_yml['topology']['nodes']['h2']
+        watcher_config_yml['topology']['nodes'].pop(self.NETNS_NODE_NAME, None)
         if self.ISIS_FILTER_NODE_NAME in watcher_config_yml['topology']['nodes']:
             del watcher_config_yml['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]
         # Remove links section
@@ -493,7 +549,7 @@ class WATCHER_CONFIG:
         # isis-watcher node (BGP mode)
         # Ensure we have a clean node structure
         watcher_node = watcher_config_yml['topology']['nodes'][self.WATCHER_NODE_NAME]
-        watcher_node['image'] = 'vadims06/isis-watcher:latest'
+        watcher_node['image'] = 'vadims06/isis-watcher:v3.4.0'
         watcher_node['network-mode'] = f"container:{self.BGPLSWATCHER_NODE_NAME}"
         # Remove any existing entrypoint/cmd to avoid conflicts
         if 'entrypoint' in watcher_node:
@@ -538,6 +594,8 @@ class WATCHER_CONFIG:
         if os.path.exists(self.watcher_folder_path):
             if self.connection_mode == "bgpls":
                 raise ValueError(f"Watcher{self.watcher_num} with BGP-LS already exists")
+            elif self.connection_mode == "macvlan":
+                raise ValueError(f"Watcher{self.watcher_num} with macvlan on {self.macvlan_parent_interface} already exists")
             else:
                 raise ValueError(f"Watcher{self.watcher_num} with GRE{self.gre_tunnel_number} already exists")
         # TODO, check if GRE with the same tunnel destination already exist without root access
@@ -557,6 +615,19 @@ class WATCHER_CONFIG:
 |  +------------+           |                       |                   |
 |                           |                       +-------------------+
 +---------------------------+                                        
+        """)
+
+    @staticmethod
+    def do_print_banner_macvlan():
+        print("""
++---------------------------+                       +-------------------+
+|  Watcher Host             |                       | Network device    |
+|  +------------+           |                       |                   |
+|  | netns FRR  |           |       +--------+      | IS-IS area num [3]|
+|  |  eth1 [2]--+-----------+-------+ L2 seg +------+ interface         |
+|  +------------+  parent [1]       +--------+      |                   |
++---------------------------+                       +-------------------+
+Only point-to-point IS-IS is supported: one router on the segment.
         """)
 
     @staticmethod
@@ -664,12 +735,59 @@ class WATCHER_CONFIG:
             print("To enable heartbeats, generate an API token in Topolograph UI: Settings → API Tokens → Create token. Copy the sk-... value and paste it below.")
             self.topolograph_api_token = str(input("Topolograph API token (sk-..., leave empty to skip heartbeats): ")).strip()
 
+    def add_watcher_dialog_macvlan(self):
+        while not self.macvlan_parent_interface:
+            parent_interface_input = input("[1]Host parent interface, physical or VLAN, e.g. ens192.100: ").strip()
+            if re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", parent_interface_input):
+                self.macvlan_parent_interface = parent_interface_input
+            else:
+                print("Please provide a Linux interface name")
+        while not self.macvlan_ip_w_mask_watcher:
+            self.macvlan_ip_w_mask_watcher = input("[2]Watcher IP on that segment with mask [x.x.x.x/yy], the router is the only other IS-IS node there: ")
+            if not self.do_check_ip(self.macvlan_ip_w_mask_watcher) or ipaddress.ip_interface(self.macvlan_ip_w_mask_watcher).version != 4:
+                print("IPv4 address is not correct")
+                self.macvlan_ip_w_mask_watcher = ""
+            elif self._get_digit_net_mask(self.macvlan_ip_w_mask_watcher) == 32:
+                print("Please provide non /32 subnet for the segment")
+                self.macvlan_ip_w_mask_watcher = ""
+        while not self.isis_area_num:
+            self.isis_area_num = self.do_check_area_num(input("[3]IS-IS area number [49.xxxx]: "))
+        self.enable_topolograph = None
+        while self.enable_topolograph is None:
+            enable_topolograph_reply = input("Enable Topolograph? [Y/n] ")
+            if not enable_topolograph_reply or enable_topolograph_reply.lower().strip() == 'y':
+                self.enable_topolograph = True
+            elif enable_topolograph_reply.lower().strip() == 'n':
+                self.enable_topolograph = False
+        if self.enable_topolograph:
+            while not self.host_interface_device_ip:
+                self.host_interface_device_ip = self.do_check_ip(input("Watcher host IP address: "))
+            self._add_topolograph_host_to_env()
+            self.do_check_topolograph_availability()
+        self.asn = input("AS number, where IS-IS is configured: [0]")
+        if not self.asn and not self.asn.isdigit():
+            self.asn = 0
+        self.organisation_name = str(input("Organisation name: ")).lower()
+        self.watcher_name = str(input("Watcher name: ")).lower().replace(" ", "-")
+        if not self.watcher_name:
+            self.watcher_name = "isiswatcher-demo"
+        existing_token = self._existing_topolograph_api_token_from_template_env()
+        if existing_token:
+            self.topolograph_api_token = existing_token
+        else:
+            print("To enable heartbeats, generate an API token in Topolograph UI: Settings → API Tokens → Create token. Copy the sk-... value and paste it below.")
+            self.topolograph_api_token = str(input("Topolograph API token (sk-..., leave empty to skip heartbeats): ")).strip()
+
     def add_watcher_dialog(self):
         # Connection mode should already be set by add_watcher
         if self.connection_mode == "bgpls":
             self.add_watcher_dialog_bgpls()
             return
         
+        if self.connection_mode == "macvlan":
+            self.add_watcher_dialog_macvlan()
+            return
+
         # GRE mode dialog (existing)
         while not self.gre_tunnel_network_device_ip:
             self.gre_tunnel_network_device_ip = self.do_check_ip(input("[1]Network device IP [x.x.x.x]: "))
@@ -739,9 +857,9 @@ class WATCHER_CONFIG:
             self.topolograph_api_token = str(input("Topolograph API token (sk-..., leave empty to skip heartbeats): ")).strip()
         self.enable_xdp = None
         while self.enable_xdp is None:
-            enable_xdp_reply = input("Enable XDP? [y/N] ")
+            enable_xdp_reply = input("Enable XDP? [Y/n] ")
             if not enable_xdp_reply:
-                self.enable_xdp = False
+                self.enable_xdp = True
             else:
                 if enable_xdp_reply.lower().strip() == 'y':
                     self.enable_xdp = True
@@ -759,9 +877,7 @@ class WATCHER_CONFIG:
             f'bash -c \'RULE="-t nat -p gre -s {self.gre_tunnel_network_device_ip} -d {self.host_interface_device_ip} -j DNAT --to-destination {self.p2p_veth_watcher_ip}"; sudo iptables -C PREROUTING $$RULE &> /dev/null && echo "Rule exists in iptables." || sudo iptables -A PREROUTING $$RULE\'',
             f'bash -c \'RULE="-t filter -p gre -s {self.p2p_veth_watcher_ip} -d {self.gre_tunnel_network_device_ip} -i {self.host_veth} -j ACCEPT"; sudo iptables -C FORWARD $$RULE &> /dev/null && echo "Rule exists in iptables." || sudo iptables -A FORWARD $$RULE\'',
             f'bash -c \'RULE="-t filter -p gre -s {self.gre_tunnel_network_device_ip} -j ACCEPT"; sudo iptables -C FORWARD $$RULE &> /dev/null && echo "Rule exists in iptables." || sudo iptables -A FORWARD $$RULE\'',
-            f'sudo ip netns exec {self.netns_name} ip link set mtu 1600 dev veth1', # for xdp
-            # enable GRE after applying XDP filter
-            #f'sudo ip netns exec {self.netns_name} ip link set up dev gre1',
+            f'sudo ip netns exec {self.netns_name} ip link set mtu 1600 dev veth1',
             f'sudo ip link set mtu 1600 dev {self.host_veth}',
             f'sudo conntrack -D --dst {self.gre_tunnel_network_device_ip} -p 47',
             f'sudo conntrack -D --src {self.gre_tunnel_network_device_ip} -p 47',
@@ -783,17 +899,19 @@ class WATCHER_CONFIG:
     def add_watcher(self):
         # Ask for connection mode first to show correct banner
         connection_mode_input = None
-        while connection_mode_input not in ["gre", "bgpls"]:
-            connection_mode_input = input("Connection mode (gre/bgpls): [gre] ").lower().strip()
+        while connection_mode_input not in ["gre", "macvlan", "bgpls"]:
+            connection_mode_input = input("Connection mode (gre/macvlan/bgpls): [gre] ").lower().strip()
             if not connection_mode_input:
                 connection_mode_input = "gre"
-            if connection_mode_input not in ["gre", "bgpls"]:
-                print("Please enter 'gre' or 'bgpls'")
+            if connection_mode_input not in ["gre", "macvlan", "bgpls"]:
+                print("Please enter 'gre', 'macvlan' or 'bgpls'")
         self.connection_mode = connection_mode_input
         
         # Show appropriate banner
         if self.connection_mode == "bgpls":
             self.do_print_banner_bgpls()
+        elif self.connection_mode == "macvlan":
+            self.do_print_banner_macvlan()
         else:
             self.do_print_banner()
         
@@ -813,6 +931,8 @@ class WATCHER_CONFIG:
     def diagnostic(self):
         print(f"Diagnostic connection is started")
         self.import_from(watcher_num=args.watcher_num)
+        if self.connection_mode != "gre":
+            raise ValueError("Diagnostic checks the GRE path only")
         diag_watcher_host = diagnostic.WATCHER_HOST(
             if_names=[self.host_veth],
             watcher_internal_ip=self.p2p_veth_watcher_ip,
@@ -834,24 +954,18 @@ class WATCHER_CONFIG:
         current_clab_config = self.watcher_config_file_yml
         if not current_clab_config:
             raise ValueError(f"config file for watcher #{args.watcher_num} was not found")
-        current_clab_config['topology']['nodes'].setdefault(self.ISIS_FILTER_NODE_NAME, dict()).update( copy.deepcopy(self.watcher_config_template_yml['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]) )
-        current_clab_config['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]['image'] = self.ISIS_FILTER_NODE_IMAGE
-        current_clab_config['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]['network-mode'] = "host"
-        current_clab_config['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]['env']['VTAP_HOST_INTERFACE'] = self.host_veth
-
-        current_clab_config['topology']['nodes']['h2'].setdefault('stages', dict()).update( copy.deepcopy(self.watcher_config_template_yml['topology']['nodes']['h2']['stages']) )
+        self.set_filter(current_clab_config, is_enabled=True)
         self._do_save_watcher_config_file(current_clab_config)
         print("XDP enabled")
 
     def disable_xdp(self):
         self.import_from(watcher_num=args.watcher_num)
+        if self.connection_mode == "macvlan":
+            raise ValueError("The filter is always on in macvlan mode")
         current_clab_config = self.watcher_config_file_yml
         if not current_clab_config:
             raise ValueError(f"config file for watcher #{args.watcher_num} was not found")
-        del current_clab_config['topology']['nodes'][self.ISIS_FILTER_NODE_NAME]
-        for d in current_clab_config['topology']['nodes']['h2']['stages']['create']['wait-for']:
-            if d.get("node") == self.ISIS_FILTER_NODE_NAME:
-                d['node'] = 'h1'
+        self.set_filter(current_clab_config, is_enabled=False)
         self._do_save_watcher_config_file(current_clab_config)
         print("XDP disabled")
 
