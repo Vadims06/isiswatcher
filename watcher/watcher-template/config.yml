@@ -19,7 +19,7 @@ topology:
         create:
           wait-for:
             - node: router
-              stage: create
+              stage: healthy
     logrotation:
       kind: linux
       # https://github.com/Vadims06/docker-logrotate
@@ -45,6 +45,13 @@ topology:
         - router/daemons:/etc/frr/daemons
         - router/frr.conf:/etc/frr/frr.conf
         - router/vtysh.conf:/etc/frr/vtysh.conf
+      # healthy once FRR has its own LSP: the watcher reads the LSDB only then and finds itself in it
+      healthcheck:
+        test: ["CMD-SHELL", "vtysh -c 'show isis database' 2>/dev/null | grep -q '\\*'"]
+        start-period: 2
+        interval: 1
+        timeout: 5
+        retries: 60
       stages:
         create:
           wait-for:
