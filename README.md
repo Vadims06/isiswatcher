@@ -212,3 +212,12 @@ These integrations have been used with IS-IS Watcher 3.x and its docker compose 
 
 ### License
 The source in this repository is under the licence in [LICENSE](LICENSE). The watcher bundle ships its own licence, `topolograph-watcher/licenses/EULA.md`, and the licences of the FRR and other components it carries.  
+
+### Upgrading an existing Python installation
+
+Before using `enable_xdp` or `disable_xdp` with this client, recreate watchers
+whose configuration has no `netns` node. Stop the old lab with
+`sudo containerlab destroy -t watcher/<watcher-folder>/config.yml`, save its
+settings and logs, move its folder outside `watcher/`, then run
+`python client.py --action add_watcher` with the saved settings and redeploy.
+The commands retain their existing names and now control the TC filter.

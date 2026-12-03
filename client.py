@@ -41,7 +41,7 @@ class WATCHER_CONFIG:
     ISIS_FILTER_NODE_NAME = "receive_only_filter"
     MACVLAN_INTERFACE_NAME = "eth1"
     GRE_INTERFACE_NAME = "gre1"
-    ISIS_FILTER_NODE_IMAGE = "vadims06/isis-filter:v2.1.0"
+    ISIS_FILTER_NODE_IMAGE = "vadims06/isis-filter:v2.1.0@sha256:ce6789f0eb50600c9f531ea3956a35632f68e395068b61b6160e1d8acd10e43d"
     LOGROTATION_NODE_NAME = "logrotation"
     LOGROTATION_IMAGE = "vadims06/docker-logrotate:v1.0.0"
     BGPLSWATCHER_NODE_NAME = "bgplswatcher"
@@ -760,6 +760,9 @@ Only point-to-point IS-IS is supported: one router on the segment.
             elif enable_topolograph_reply.lower().strip() == 'n':
                 self.enable_topolograph = False
         if self.enable_topolograph:
+            while not self.host_interface_device_ip:
+                self.host_interface_device_ip = self.do_check_ip(input("Watcher host IP address: "))
+            self._add_topolograph_host_to_env()
             self.do_check_topolograph_availability()
         self.asn = input("AS number, where IS-IS is configured: [0]")
         if not self.asn and not self.asn.isdigit():
