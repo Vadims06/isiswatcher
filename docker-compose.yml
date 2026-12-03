@@ -20,8 +20,8 @@ services:
         read_only: true
       # for containerlab integration
       # - type: bind
-      #   source: ./containerlab/isis01/watcher/logs/watcher.log
-      #   target: /home/watcher/watcher/logs/watcher.log
+      #   source: ./containerlab/isis01/watcher/logs
+      #   target: /home/watcher/watcher/logs
       #   read_only: true
     environment:
       ELASTIC_USER_LOGIN: $ELASTIC_USER_LOGIN
@@ -106,8 +106,8 @@ services:
         target: /fluent-bit/etc/parsers.conf
         read_only: true
       - type: bind
-        source: ./fluentbit/parse_events.lua
-        target: /fluent-bit/etc/parse_events.lua
+        source: ./fluentbit/event_metadata.lua
+        target: /fluent-bit/etc/event_metadata.lua
         read_only: true
       - type: bind
         source: ./watcher/logs

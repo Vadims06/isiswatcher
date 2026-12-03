@@ -104,72 +104,12 @@ Available under `watcher` folder. To see them:
 sudo tail -f watcher/logs/watcher1.isis.log
 ```
 
-### Logs sample 1  
+### Log format
+Each event is one JSON object per line, for example:
 ```
-2023-01-01T00:00:00Z,demo-watcher,1,host,0200.1001.0002,down,0200.1001.0003,01Jan2023_00h00m00s_7_hosts,49.0002,12345
+{"area_num":"49.0001","asn":"65100","event_detected_by":"router2","event_name":"metric","event_object":"router3","event_status":"changed","graph_time":"","level_number":"1","local_ip_address":"192.168.23.1","new_cost":"222","object_status":"changed","old_cost":"10","protocol":"isis","remote_ip_address":"192.168.23.2","sesid":"","srcid":"","watcher_name":"isis-watcher"}
 ```
-
-* `2023-01-01T00:00:00Z` - event timestamp
-* `demo-watcher` - name of watcher
-* `1` - IS-IS level
-* `host` - event name: `host`, `network`, `metric`, `temetric`
-* `0200.1001.0002` - event object. Watcher detected an event related to `0200.1001.0002` host
-* `down` - event status: `down`, `up`, `changed`
-* `0200.1001.0003` - event detected by this node.
-* `01Jan2023_00h00m00s_7_hosts` - name of graph in Topolograph dashboard
-* `49.0002` - area number
-* `12345` - AS number
-* `10.1.23.3` - Local IP address of detected node `0200.1001.0003` (available in 2.0.15)
-* `10.1.23.2` - Remote IP address relative to the detected node `0200.1001.0003` (available in 2.0.16)    
-*Summary: `0200.1001.0003` on the interface with `10.1.23.3` IP address detected that `0200.1001.0002` host went down at `2023-01-01T00:00:00Z` in IS-IS level 1 in area 49.0002 in AS 12345*
-
-### Logs sample 2  
-```
-2023-01-01T00:00:00Z,isis-watcher,2,metric,4ffe::192:168:23:2/127,changed,old_cost:10,new_cost:12,0200.1001.0002,stub,0200.1001.0002,01Jan2023_00h00m00s_7_hosts,49.0002,12345,external,1
-```
-
-* `2023-01-01T00:00:00Z` - event timestamp
-* `isis-watcher` - name of watcher
-* `2` - IS-IS level
-* `metric` - event name: `host`, `network`, `metric`, `temetric`
-* `4ffe::192:168:23:2/127` - event object. Watcher detected an event related to 4ffe::192:168:23:2/127` subnet
-* `changed` - event status: `down`, `up`, `changed`
-* `10` - old cost
-* `12` - new cost
-* `0200.1001.0002` - event detected by this node.
-* `stub` - subnet type
-* `0200.1001.0002` - since it's a stub network it has router id of terminated node.
-* `01Jan2023_00h00m00s_7_hosts` - name of graph in Topolograph dashboard
-* `49.0002` - area number
-* `12345` - AS number
-* `external` - subnet type internal|external
-* `1` - subnet ext type 1|2. 0 for internal subnets    
-*Summary: `0200.1001.0002` detected that metric of `4ffe::192:168:23:2/127` stub network changed from `10` to `12` at `2023-01-01T00:00:00Z` in IS-IS level 2*
-
-### Logs sample 3. TE  
-```
-2024-12-29T13:20:50.398Z,
-isis-watcher,1,temetric,0200.1001.0002,changed,0_17_19_20_21_22_26_29_30,1000000000,1000000000,1000000008_1000000016_1000000024_1000000032_1000000040_1000000048_1000000056,11223344,0200.1001.0003,2024-07-28T18:03:05Z,49.0001,01Jan2023_00h00m00s_7_hosts,10.1.23.3,10.1.23.2
-```
-* `2023-01-01T00:00:00Z` - event timestamp
-* `demo-watcher` - name of watcher
-* `1` - IS-IS level
-* `temetric` - event name: `host`, `network`, `metric`, `temetric`
-* `0200.1001.0002` - event object. Watcher detected an event related to `0200.1001.0002` host
-* `changed` - event status: `down`, `up`, `changed`
-* `0_17_19_20_21_22_26_29_30` - 0, 17, 19, 20, 21, 22, 26, 29, 30 admin groups
-* `1000000000` - Maximum Link Bandwidth (Sub-TLV 9) bits per sec
-* `1000000000` - Maximum Reservable Link Bandwidth (Sub-TLV 10) bits per sec
-* `1000000008_1000000016_1000000024_1000000032_1000000040_1000000048_1000000056` - Unreserved Bandwidth (Sub-TLV 11) for priority 0,..7 bits per sec
-* `11223344` - Traffic Engineering Default Metric (Sub-TLV 18)
-* `0200.1001.0003` - event detected by this node.
-* `01Jan2023_00h00m00s_7_hosts` - name of graph in Topolograph dashboard
-* `49.0002` - area number
-* `12345` - AS number
-* `10.1.23.3` - Local IP address of detected node `0200.1001.0003` (available in 2.0.15)
-* `10.1.23.2` - Remote IP address relative to the detected node `0200.1001.0003` (available in 2.0.16)
-
-
+The log rotates by size: `watcher1.isis.log` becomes `watcher1.isis.log.1` at `WATCHER_LOGFILE_MAX_MB` megabytes (default 100).
 
 > **Note**
 `prepare.sh` creates `watcher/logs/` and the log file owned by the user that runs the lab.
