@@ -13,8 +13,4 @@ Reinstall the bundle from the command shown in Topolograph after the v4.2.1 bund
 
 For older Python configurations without a `netns` node, stop the old lab, save its settings and logs, move its folder outside `watcher/`, recreate it with `python client.py --action add_watcher`, and redeploy. The existing `enable_xdp` and `disable_xdp` commands now control the TC filter and require the new configuration layout.
 
-## Validation
-
-The filter packet suite passes 149 cases across GRE and macvlan. The dedicated NIT scenario checks startup order, the watcher's own LSP, a blocked redistributed prefix at the router, and continued metric events.
-
 Filter image: `vadims06/isis-filter:v2.1.0@sha256:ce6789f0eb50600c9f531ea3956a35632f68e395068b61b6160e1d8acd10e43d`.
