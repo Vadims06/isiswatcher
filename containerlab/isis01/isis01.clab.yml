@@ -19,10 +19,12 @@ topology:
       # 60s so router6 (transit node on isis-br-dr) converges into the IS-IS LSDB
       # before the watcher snapshots its baseline; 30s was sometimes too short.
       startup-delay: 60
-      network-mode: container:router1
+      network-mode: container:watcher-router
       stages:
         create:
           wait-for:
+            - node: watcher-router
+              stage: create
             - node: router1
               stage: create
             - node: router2
@@ -45,6 +47,13 @@ topology:
         WATCHER_INTERFACE: "eth1"
       binds:
         - watcher/logs/watcher1.isis.log:/home/watcher/watcher/logs/watcher.log
+    # Separate FRR router the watcher peers with, as in a customer installation
+    watcher-router:
+      kind: linux
+      image: vadims06/frr:v10.8_stable
+      binds:
+        - watcher-router/daemons:/etc/frr/daemons
+        - watcher-router/frr.conf:/etc/frr/frr.conf
     router1:
       kind: linux
       image: vadims06/frr:v10.8-a67591c099
@@ -86,6 +95,7 @@ topology:
   links:
     - endpoints: ["router1:eth1", "router3:eth1"]
     - endpoints: ["router1:eth5","mgmt-net:isis-router1-5"]
+    - endpoints: ["router1:eth6", "watcher-router:eth1"]
     - endpoints: ["router2:eth1", "router3:eth2"]
     - endpoints: ["router2:eth2", "router5:eth2"]
     - endpoints: ["router3:eth4", "isis-br-dr:isis-eth13"]
