@@ -15,7 +15,7 @@ topology:
       kind: bridge
     isis-watcher:
       kind: linux
-      image: vadims06/isis-watcher:latest
+      image: ${WATCHER_IMAGE:=vadims06/isis-watcher:latest}
       # 60s so router6 (transit node on isis-br-dr) converges into the IS-IS LSDB
       # before the watcher snapshots its baseline; 30s was sometimes too short.
       startup-delay: 60
