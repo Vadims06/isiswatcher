@@ -15,7 +15,7 @@ topology:
       kind: bridge
     isis-watcher:
       kind: linux
-      image: vadims06/isis-watcher:latest
+      image: ${WATCHER_IMAGE:=vadims06/isis-watcher:latest}
       # 60s so router6 (transit node on isis-br-dr) converges into the IS-IS LSDB
       # before the watcher snapshots its baseline; 30s was sometimes too short.
       startup-delay: 60
@@ -60,36 +60,54 @@ topology:
       binds:
         - router1/daemons:/etc/frr/daemons
         - router1/frr.conf:/etc/frr/frr.conf
+      exec:
+        - ip link add sr0 type dummy
+        - ip link set sr0 up
     router2:
       kind: linux
       image: vadims06/frr:v10.8-a67591c099
       binds:
         - router2/daemons:/etc/frr/daemons
         - router2/frr.conf:/etc/frr/frr.conf
+      exec:
+        - ip link add sr0 type dummy
+        - ip link set sr0 up
     router3:
       kind: linux
       image: vadims06/frr:v10.8-a67591c099
       binds:
         - router3/daemons:/etc/frr/daemons
         - router3/frr.conf:/etc/frr/frr.conf
+      exec:
+        - ip link add sr0 type dummy
+        - ip link set sr0 up
     router4:
       kind: linux
       image: vadims06/frr:v10.8-a67591c099
       binds:
         - router4/daemons:/etc/frr/daemons
         - router4/frr.conf:/etc/frr/frr.conf
+      exec:
+        - ip link add sr0 type dummy
+        - ip link set sr0 up
     router5:
       kind: linux
       image: vadims06/frr:v10.8-a67591c099
       binds:
         - router5/daemons:/etc/frr/daemons
         - router5/frr.conf:/etc/frr/frr.conf
+      exec:
+        - ip link add sr0 type dummy
+        - ip link set sr0 up
     router6:
       kind: linux
       image: vadims06/frr:v10.8-a67591c099
       binds:
         - router6/daemons:/etc/frr/daemons
         - router6/frr.conf:/etc/frr/frr.conf
+      exec:
+        - ip link add sr0 type dummy
+        - ip link set sr0 up
 
 
   links:
