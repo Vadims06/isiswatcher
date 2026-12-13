@@ -46,8 +46,14 @@ topology:
       stages:
         create:
           wait-for:
-          - node: router
+{{#filter}}
+          - node: receive_only_filter
+            stage: exit
+{{/filter}}
+{{^filter}}
+          - node: h2
             stage: create
+{{/filter}}
     logrotation:
       kind: linux
       # https://github.com/Vadims06/docker-logrotate
@@ -64,7 +70,7 @@ topology:
     netns:
       kind: linux
       image: {{image_router}}
-      # holds the namespace the link, the filter, FRR and the watcher share; FRR starts only once the filter is on the link
+      # holds the namespace the link, the filter, FRR and the watcher share; FRR starts only once the filter is on the link and the watcher listens
       entrypoint: sleep
       cmd: infinity
     router:
@@ -78,14 +84,8 @@ topology:
       stages:
         create:
           wait-for:
-{{#filter}}
-          - node: receive_only_filter
-            stage: exit
-{{/filter}}
-{{^filter}}
-          - node: h2
+          - node: isis-watcher
             stage: create
-{{/filter}}
     h1:
       kind: host
       startup-delay: 1
