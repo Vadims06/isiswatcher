@@ -39,6 +39,9 @@ The self-hosted Topolograph from [topolograph-docker](https://github.com/Vadims0
   * Traffic Engineering Default Metric
   * Shared Risk Link Group (SRLG)
 * IS-IS node flags: overload and attached
+* SRv6 ([RFC 9352](https://www.rfc-editor.org/rfc/rfc9352.html)), from watcher 4.2.0 and Topolograph 3.0.22:
+  * Locator up, down and changed: metric, D flag, End SIDs ([section 7.1](https://www.rfc-editor.org/rfc/rfc9352.html#section-7.1), [7.2](https://www.rfc-editor.org/rfc/rfc9352.html#section-7.2))
+  * End.X and LAN End.X SID or flags changed while the adjacency stays ([section 8.1](https://www.rfc-editor.org/rfc/rfc9352.html#section-8.1), [8.2](https://www.rfc-editor.org/rfc/rfc9352.html#section-8.2))
 
 ## Architecture
 
@@ -70,7 +73,7 @@ The watcher reports topology changes as they happen and Topolograph keeps them a
 |---------------------------------------|-----|--------------------------|
 | Area Addresses                        | 1   |                          |
 | IS Reachability                       | 2   |                          |
-| Extended IS Reachability              | 22  | 3,4,6,8,9,10,11,12,13,18 |
+| Extended IS Reachability              | 22  | 3,4,6,8,9,10,11,12,13,18,43,44 |
 | MT IS Reachability                    | 222 | as TLV 22                |
 | IPv4 Internal / External Reachability | 128, 130 |                     |
 | TE Router ID                          | 134 |                          |
@@ -80,6 +83,8 @@ The watcher reports topology changes as they happen and Topolograph keeps them a
 | MT IPv4 Reachability                  | 235 |                          |
 | IPv6 Reachability                     | 236 |                          |
 | MT IPv6 Reachability                  | 237 |                          |
+| SRv6 Locator                          | 27  | 5                        |
+| Router Capability                     | 242 | 25                       |
 
 ### Network architecture
 In GRE and Pure L2 mode the watcher follows the IS-IS level of its adjacency. Each event carries the area of the router whose LSP produced it. In BGP-LS mode the watcher gets what the router exports, and several watchers may peer with the same router.
