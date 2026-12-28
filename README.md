@@ -2,7 +2,7 @@
 IS-IS Watcher logs IS-IS topology changes for network engineers: adjacencies, link metrics, prefixes, node flags and TE attributes, per level. It listens to the IS-IS control plane passively, in one of three connection modes (GRE, Pure L2 (macvlan) or BGP-LS), and sends every change to Topolograph. There you see the change on the network graph and keep the history of events.
 
 ## Quick start: a watcher on topolograph.com
-Watchers with live events and event history run on [topolograph.com](https://topolograph.com).
+Watchers with live events and event history run on [topolograph.com](https://topolograph.com) by default.
 
 1. Sign in, open **Monitoring** and press **+ Add watcher**.
 2. Choose **IS-IS Watcher**, the connection mode, and fill in the parameters.
