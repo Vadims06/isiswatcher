@@ -23,25 +23,32 @@
       ],
       "router_examples": [
         {
+          "vendor": "FRR",
+          "config": "# Linux shell of the router\nip tunnel add gre{gre_tunnel_number} mode gre local {gre_tunnel_network_device_ip} remote {host_interface_device_ip} ttl 255\nip addr add {gre_tunnel_ip_w_mask_network_device} dev gre{gre_tunnel_number}\nip link set gre{gre_tunnel_number} up\n# vtysh\n! <router-isis-tag>: the tag of the router isis instance already on the router\ninterface gre{gre_tunnel_number}\n ip router isis <router-isis-tag>\n isis network point-to-point"
+        },
+        {
           "vendor": "Cisco",
-          "config": "interface Tunnel{gre_tunnel_number}\n ip address {gre_tunnel_ip_w_mask_network_device_with_netmask}\n tunnel mode gre ip\n tunnel source {gre_tunnel_network_device_ip}\n tunnel destination {host_interface_device_ip}\n ip router isis <name>\n isis network point-to-point"
+          "config": "! <router-isis-tag>: the tag of the router isis instance already on the router\ninterface Tunnel{gre_tunnel_number}\n ip address {gre_tunnel_ip_w_mask_network_device_with_netmask}\n tunnel mode gre ip\n tunnel source {gre_tunnel_network_device_ip}\n tunnel destination {host_interface_device_ip}\n ip router isis <router-isis-tag>\n isis network point-to-point"
         }
       ]
     },
     {
       "id": "macvlan",
-      "title": "Macvlan",
-      "description": "The watcher gets a macvlan interface on a host network interface and forms an IS-IS adjacency directly with a network device on the same L2 segment. No tunnel. The announcement filter is always on and passes only the watcher's own announcement.",
+      "title": "Pure L2 (macvlan)",
+      "description": "The watcher joins an existing host interface (for example ens1.100) with a second MAC address and forms an IS-IS adjacency in that segment, without a tunnel.",
       "router_requirements": [
-        "L2 segment (access port or VLAN) from the router to the watcher host network interface",
-        "The switch port accepts the watcher's extra MAC address (port security off or allowing it; on a virtual switch allow MAC changes and forged transmits)",
-        "IS-IS on the segment, point-to-point network type",
+        "isis network point-to-point on the router interface",
+        "The host port accepts a second MAC address",
         "The same MTU on both ends"
       ],
       "router_examples": [
         {
+          "vendor": "FRR",
+          "config": "! <router-isis-tag>: the tag of the router isis instance already on the router\ninterface <interface-to-watcher-segment>\n ip address <address in the subnet of {macvlan_ip_w_mask_watcher}>\n ip router isis <router-isis-tag>\n isis network point-to-point"
+        },
+        {
           "vendor": "Cisco",
-          "config": "interface <interface-to-watcher-segment>\n ip address <address in the subnet of {macvlan_ip_w_mask_watcher}>\n ip router isis <name>\n isis network point-to-point"
+          "config": "! <router-isis-tag>: the tag of the router isis instance already on the router\ninterface <interface-to-watcher-segment>\n ip address <address in the subnet of {macvlan_ip_w_mask_watcher}>\n ip router isis <router-isis-tag>\n isis network point-to-point"
         }
       ]
     },
@@ -167,7 +174,7 @@
     },
     {
       "id": "macvlan_parent_interface",
-      "label": "Host interface the watcher attaches to, physical or VLAN subinterface",
+      "label": "Host interface, physical or VLAN",
       "diagram_label": "1",
       "type": "string",
       "source": "user",
@@ -192,7 +199,7 @@
       "label": "Announcement filter: only the watcher's own LSP leaves the tunnel",
       "type": "boolean",
       "source": "default",
-      "default": false,
+      "default": true,
       "modes": [
         "gre"
       ],
@@ -244,7 +251,7 @@
     },
     {
       "title": "Configure and run",
-      "text": "sudo ./configure.sh --url {url} --token {token}"
+      "text": "sudo {installation_key_env}./configure.sh --url {url} --token {token}"
     }
   ]
 }

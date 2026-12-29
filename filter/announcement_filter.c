@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
 /* Listen-only filter for the watcher's FRR: of all IS-IS LSPs only the watcher's own may leave gre1 or a macvlan. */
 #include <linux/bpf.h>
 #include <linux/pkt_cls.h>

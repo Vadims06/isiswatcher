@@ -32,7 +32,10 @@ if [ $# -gt 0 ]; then
     exit $status
 fi
 # Found by their comment, so a stop after a Docker crash still removes them
-for table in nat filter; do
+tables="nat filter"
+# Only a GRE watcher adds rules, so other hosts may lack iptables
+command -v iptables >/dev/null || grep -qs 'iptables -A' watcher/watcher[0-9]*/config.yml || tables=""
+for table in $tables; do
     rules=$(iptables -w -t "$table" -S) || { status=1; continue; }
     while read -r rule; do
         eval iptables -w -t "$table" "$rule" || status=1
@@ -47,5 +50,4 @@ for config in watcher/watcher[0-9]*/config.yml; do
     [ -e "$config" ] || continue
     containerlab destroy -t "$config" || status=1
 done
-docker compose --profile fluentbit stop isis-fluentbit || status=1
 exit $status

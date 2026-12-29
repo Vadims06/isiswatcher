@@ -20,6 +20,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$url" ] && [ -n "$token" ] || usage
+installation_key=${INSTALLATION_PUBLIC_KEY:-}
+[[ "$installation_key" =~ ^([A-Za-z0-9_-]{43})?$ ]] || { echo "INSTALLATION_PUBLIC_KEY is not a key of 43 characters: copy the command again from the watcher page." >&2; exit 1; }
 cd "$(dirname "$0")"
 checkout=$(pwd)
 # The path goes into the systemd unit and a sed replacement unquoted
@@ -77,11 +79,7 @@ is_lab_running() {
         [ -n "$(docker ps -q --filter "name=^$1-$node\$" --filter status=running)" ] || return 1
     done
 }
-# Fingerprint of the Fluent Bit inputs, which carry tokens and must not be printed
-get_inputs_sum() {
-    cat fluentbit/watchers/*.yaml 2>/dev/null | cksum || true
-}
-# Starts what is down and leaves running watchers alone; Fluent Bit restarts only for new inputs.
+# Starts what is down and leaves running watchers alone.
 start_stopped() {
     local folder down=()
     systemctl is-active --quiet "$unit_name" || { systemctl restart "$unit_name"; return; }
@@ -90,11 +88,6 @@ start_stopped() {
         [ ! -e "${folder}.pending-stop" ] || continue
         is_lab_running "$(basename "$folder")" || down+=("${folder%/}")
     done
-    if [ "$(get_inputs_sum)" != "$fluent_inputs_before" ]; then
-        docker compose --profile fluentbit up -d --force-recreate isis-fluentbit
-    else
-        docker compose --profile fluentbit up -d isis-fluentbit
-    fi
     [ ${#down[@]} -eq 0 ] || onboarding/start.sh "${down[@]}"
 }
 # Watchers taken down and not yet redeployed come back, also after Ctrl-C or a failed step
@@ -111,7 +104,6 @@ on_exit() {
     find "$checkout/watcher" -maxdepth 1 -type l -name 'watcher[0-9]*' -delete
     [ "$status" -eq 0 ] || [ "$torn_down" -eq 0 ] || start_stopped
 }
-fluent_inputs_before=$(get_inputs_sum)
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
@@ -139,21 +131,15 @@ leave_pending() {
     mv "watcher/.before.$name" "watcher/$name"
     : > "watcher/$name/.pending-stop"
 }
-# Fluent Bit inputs are copied from the folders that exist, so they never name a folder that is gone
-sync_fluent_inputs() {
-    local folder
-    local input
-    mkdir -p fluentbit/watchers
-    for input in fluentbit/watchers/*.yaml; do
-        [ -e "$input" ] || continue
-        folder=watcher/$(basename "$input" .yaml)
-        # A folder from before inputs moved into it keeps its central one
-        [ -d "$folder" ] && [ ! -e "$folder/fluent-bit.yaml" ] || rm -f "$input"
-    done
-    for folder in watcher/watcher[0-9]*/; do
-        [ -e "${folder}fluent-bit.yaml" ] || continue
-        install -m 600 "${folder}fluent-bit.yaml" "fluentbit/watchers/$(basename "$folder").yaml"
-    done
+# Fluent Bit used to deliver the events the watcher now sends itself. FLUENT_BIT_CONFIG=onboarding.yaml marks
+# that container; any other one is the user's own export. The mark goes last, so a failed removal is retried.
+remove_fluent_delivery() {
+    if grep -q "^FLUENT_BIT_CONFIG=onboarding.yaml$" .env; then
+        docker compose --profile fluentbit rm --stop --force isis-fluentbit
+        sed -i "/^FLUENT_BIT_CONFIG=onboarding.yaml$/d" .env
+    fi
+    # The generated inputs hold watcher tokens
+    rm -rf fluentbit/watchers
 }
 # A stop that failed in an earlier run goes first, before the folders change again
 for marker in watcher/watcher[0-9]*/.pending-stop; do
@@ -213,7 +199,9 @@ while IFS='=' read -r name value; do
     [ -n "$name" ] && set_env "$name" "${value//\'/}"
 done < "$answers_dir/env"
 set_env WATCHER_VERSION "$version"
-set_env FLUENT_BIT_CONFIG onboarding.yaml
+# A self-hosted Topolograph signs with this key; topolograph.com gives none, and a key left from before would refuse its token
+sed -i "/^INSTALLATION_PUBLIC_KEY=/d" .env
+[ -z "$installation_key" ] || set_env INSTALLATION_PUBLIC_KEY "$installation_key"
 registry_prefix=$(grep "^REGISTRY_PREFIX=" .env | cut -d= -f2- || true)
 image="${registry_prefix}vadims06/isis-watcher:${version}"
 
@@ -227,7 +215,6 @@ run_image() {
 run_image print-images | while read -r pinned; do
     docker image inspect "$pinned" >/dev/null 2>&1 || docker pull "$pinned"
 done
-docker compose --profile fluentbit pull --quiet isis-fluentbit
 images_ready=1
 # The old config is needed to stop a watcher whose folder the rebuild replaces or renames;
 # the copy sits beside the folders because the config reaches ../../.env by relative path
@@ -253,11 +240,12 @@ for name in "${!inode_before[@]}"; do
     stop_saved "$name" || { leave_pending "$name"; unstopped+=("watcher/$name"); }
     stopping=""
 done
-sync_fluent_inputs
 if [ ${#unstopped[@]} -gt 0 ]; then
     echo "Cannot stop ${unstopped[*]}, which stays as it is with nothing new for it. Fix that and run configure.sh again." >&2
     exit 1
 fi
+# A watcher not rebuilt still delivers through Fluent Bit: duplicates until the next run are better than a gap
+[ "$failed" -ne 0 ] || remove_fluent_delivery
 
 unit=/etc/systemd/system/$unit_name
 # Replaced in one step, so a failed write never leaves a truncated unit

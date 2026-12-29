@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Runs crafted IS-IS PDUs through the attached filter with BPF_PROG_TEST_RUN and checks verdict and drop reason.
 
 In production the PDU starts at skb->data of gre1 and the 802.2 LLC header (fe fe 03) starts it on a macvlan;

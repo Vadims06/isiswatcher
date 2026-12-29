@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys every watcher of this checkout and its Fluent Bit. Run at boot by
+# Deploys every watcher of this checkout. Run at boot by
 # topolograph-isiswatcher.service: the veth, netns and GRE of a containerlab
 # topology do not survive a reboot.
 # With watcher folders as arguments, only those are deployed and the others keep running.
@@ -8,11 +8,8 @@ cd "$(dirname "$0")/.."
 
 status=0
 if [ $# -gt 0 ]; then
-    # Fluent Bit is left to the caller: a restart is only needed when its inputs changed
     configs=("${@/%//config.yml}")
 else
-    # Fluent Bit first, so it tails every log before a watcher writes to it
-    docker compose --profile fluentbit up -d --force-recreate isis-fluentbit || status=1
     configs=(watcher/watcher[0-9]*/config.yml)
 fi
 for config in "${configs[@]}"; do
