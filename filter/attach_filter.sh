@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # Builds the filter for this watcher's identity and attaches it to the egress of its tunnel.
 set -eu
 

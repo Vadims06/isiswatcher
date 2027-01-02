@@ -25,7 +25,7 @@ The Monitoring page shows each watcher with its last event, and every event on t
 
 No events on the dashboard? Start with [Troubleshooting](#troubleshooting).
 
-The self-hosted Topolograph from [topolograph-docker](https://github.com/Vadims06/topolograph-docker) takes no IS-IS watcher data. To see events in Topolograph, start the watcher on topolograph.com.
+A self-hosted Topolograph 3 from [topolograph-docker](https://github.com/Vadims06/topolograph-docker) takes IS-IS watchers too, after its administrator has entered an activation code. Its **+ Add watcher** page shows the [Docker install](#install-with-docker).
 
 ## IS-IS Watcher detects the following network events:
 * IS-IS neighbor adjacency Up/Down
@@ -51,7 +51,7 @@ IS-IS Watcher joins the network in one of three ways:
 
 In Pure L2 mode, and in GRE mode unless you turn it off, an eBPF filter on the watcher's interface lets out only the watcher's own minimal LSP, so the watcher never announces prefixes into your IS-IS domain. FRR starts only after the filter is on the interface. In these two modes each watcher has its own network namespace, so several watchers on one host do not see each other's routes. In BGP-LS mode the watcher is itself the BGP-LS speaker and needs no namespace or FRR.
 
-The watcher keeps the link-state database and derives each change from the database before and after an LSP arrives. Changes go to Topolograph only; the watcher does not write them to a local file.
+The watcher keeps the link-state database and derives each change from the database before and after an LSP arrives. Changes go to Topolograph; a watcher [installed with Docker](#install-with-docker) also writes them to a local log for other exports.
 
 ### Announcement filter in action
 If the watcher's IS-IS ever announces more than its own minimal LSP, the filter drops that LSP before it leaves the watcher.
@@ -146,6 +146,24 @@ set policy-options policy-statement isis2bgp term 1 from protocol isis
 set policy-options policy-statement isis2bgp term 1 then accept
 ```
 
+## Install with Docker
+The Docker install runs the watcher in containers and keeps a local event log, so Logstash or Fluent Bit can also pass the events to [ELK, Zabbix, Loki or a webhook](docs/exporters.md). The watcher itself sends everything to Topolograph.
+
+The host needs Docker with Docker Compose v2, [containerlab](https://containerlab.dev/install/), git, curl, systemd and sudo; GRE mode also needs iptables and conntrack.
+
+1. On **Monitoring** press **+ Add watcher**, choose the watcher, the mode and the Docker install, and fill in the parameters.
+2. Run the command the page shows. It downloads `install.sh` of a release, checks its SHA-256, clones this repository into `/opt/topolograph/isiswatcher` and starts `configure.sh`. On a self-hosted Topolograph the command also carries `INSTALLATION_PUBLIC_KEY`: the watcher accepts only the server that owns this key.
+3. Configure the router from the example on the same page.
+
+The systemd service `topolograph-isiswatcher` starts the watchers after a reboot. All watchers of one checkout share its version. Running the command again updates them; only a watcher whose files changed restarts.
+
+| What | Where |
+|---|---|
+| Watcher folders | `/opt/topolograph/isiswatcher/watcher/watcher<N>-...` |
+| Event log | `/opt/topolograph/isiswatcher/watcher/logs/` |
+| Token and activation code | `/opt/topolograph/isiswatcher/watcher/state/`, readable by root only; keep it |
+| Watcher output | `sudo docker logs <watcher folder>-isis-watcher` |
+
 ## Watcher host
 * Linux x86_64 host with sudo
 * iproute2 (`ip`, and `tc` when the announcement filter is on)
@@ -153,7 +171,19 @@ set policy-options policy-statement isis2bgp term 1 then accept
 * Pure L2 mode: the `macvlan` kernel module, Linux kernel 5.4 or newer; the parent interface, for example `ens192.100`, is in the router's L2 segment
 * Access to topolograph.com over HTTPS
 
-The watcher needs no Docker and no FRR install: the bundle carries the FRR daemons it runs. When it stops, it removes its namespace, tunnel or macvlan interface.
+Started with one command, the watcher needs no Docker and no FRR install: the bundle carries the FRR daemons it runs. When it stops, it removes its namespace, tunnel or macvlan interface.
+
+### Why the watcher needs root
+The install command starts with `sudo`, because the watcher sets up its own network on the host:
+
+| Mode | What needs root |
+|---|---|
+| GRE, Pure L2 (macvlan) | a network namespace with the GRE tunnel or macvlan, the announcement filter, the FRR daemons, reading IS-IS packets |
+| BGP-LS | the state directory, and TCP 179 when the router opens the session |
+
+The watcher and its FRR run as root until they stop. The Docker install also needs root for containerlab, the systemd service and, in GRE mode, the iptables rules.
+
+At a stop the watcher removes the namespace, the tunnel or macvlan and the iptables rules it added. Its token stays on the host for the next start, readable by root only.
 
 ## Run, restart, stop
 * The first start uses the command from the **+ Add watcher** page with its one-time code.
@@ -169,7 +199,7 @@ The watcher prints what it waits for. Typical lines:
 * The watcher exits saying the token ended or was refused. Start it again from the **+ Add watcher** page with a new one-time code.
 
 ## Other integrations
-These integrations have been used with IS-IS Watcher 3.x and its docker compose setup, described in the [3.x README](https://github.com/Vadims06/isiswatcher/blob/v3/README.md) (Python watcher for Topolograph 2.x, branch `v3`). Watcher 4.0.0 sends events to Topolograph only.
+These integrations have been used with IS-IS Watcher 3.x and its docker compose setup, described in the [3.x README](https://github.com/Vadims06/isiswatcher/blob/v3/README.md) (Python watcher for Topolograph 2.x, branch `v3`). A watcher 4.x started with one command sends events to Topolograph only; the [Docker install](#install-with-docker) also keeps the local log these integrations read, see [Other exports](docs/exporters.md).
 
 * **Kibana**: browse and filter IS-IS topology change logs, build dashboards.
 
@@ -200,4 +230,4 @@ These integrations have been used with IS-IS Watcher 3.x and its docker compose 
 * admin at topolograph.com
 
 ### License
-The source in this repository is under the licence in [LICENSE](LICENSE). The watcher bundle ships its own licence, `topolograph-watcher/licenses/EULA.md`, and the licences of the FRR and other components it carries.  
+The [MIT licence](LICENSE) covers the files of this repository, except the announcement filter in `filter/`, which is under [GPL 3](filter/LICENSE). Earlier versions keep the licence they were published with. The watcher bundle ships its own licence, `topolograph-watcher/licenses/EULA.md`, and the licences of the FRR and other components it carries.  

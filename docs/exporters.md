@@ -1,6 +1,6 @@
 # Other exports: ELK, Zabbix, Loki, webhooks
 
-A watcher writes its events to text logs. Logstash or Fluent Bit can pass them on. This page covers Kibana, Zabbix, Slack and other webhooks, Loki, and the manual setup of a watcher by hand.
+A watcher installed with Docker sends its events to Topolograph and also writes them to a local log. Logstash or Fluent Bit can pass that log on to other systems: Kibana, Zabbix, Slack and other webhooks, Loki. A watcher started with one command keeps no local log.
 
 The ELK integration was tested with the Basic ELK license.
 
@@ -58,183 +58,31 @@ works whichever of them you run:
 Example query: `{job="topolograph-isis", event_status="down"}`
 
 
-## How to connect IS-IS watcher to real network  
-Table below shows different options of possible setups, starting from the bare minimum in case of running Containerlab for testing and ending with maximum setup size with Watcher, Topolograph and ELK. Setup **№4** is a watcher installed from Topolograph's Monitoring page, see the [README](../README.md#quick-start). Setups №2 and №3 are set up by hand and feed ELK, Zabbix, Loki and webhooks. 
-| № | Deployment size                                                                            | Number of compose files | Text file logs | View changes on network map | Zabbix/HTTP/Messengers notification | Searching events by any field any time |
-|---|--------------------------------------------------------------------------------------------|-------------------------|----------------|-----------------------------|-------------------------------------|----------------------------------------|
-| 1 | Bare minimum. Containerlab                                                                 |            0            |        ✅       |              ❌              |                  ❌                  |                    ❌                   |
-| 2 | Manual setup, no Topolograph, ELK **disabled** | 1 | ✅ | ❌ | ✅ | ❌ |
-| 3 | Manual setup, no Topolograph, ELK **enabled** | 2 | ✅ | ❌ | ✅ | ✅ |
-| 4 | Enterprise: installed from Topolograph's Monitoring page: Topolograph + **Fluent Bit** | 2 | ✅ | ✅ | HTTP / Webhook only | ❌ |
+## Start an exporter
+The exporters read the event log of a watcher [installed with Docker](../README.md#install-with-docker). Run the commands with sudo in `/opt/topolograph/isiswatcher`; the settings are in its `.env`.
 
-<details>
-<summary><b>Manual setup</b> without Topolograph (text logs, ELK, Zabbix, Loki, webhooks)</summary>
+| Exporter | Sends to | Command |
+|---|---|---|
+| Logstash | ELK, Zabbix, Loki, webhook | `docker compose --profile logstash up -d` |
+| Fluent Bit | webhook, Loki | `docker compose --profile fluentbit up -d isis-fluentbit` |
 
-## Setup №2. Text logs, Zabbix, webhooks and Loki without Topolograph
-1. Choose a Linux host with Docker installed
-2. No Topolograph is needed: a watcher set up by hand keeps its events in local logs and the exporters below.
+Neither is needed for Topolograph: the watcher sends its events there itself. While the watcher has no valid lease from Topolograph it writes nothing to the log, so the exporters are silent too.
 
-> [!NOTE]
-> * `TEST_MODE` - if mode is `True`, a demo IS-IS events from static file will
->   be uploaded, not from FRR
-
-3. Setup ELK (skip it, it's only needed for setup № 3)  
-* if you already have ELK instance running, fill `ELASTIC_IP` in env file and uncomment Elastic config here `isiswatcher/logstash/pipeline/logstash.conf`. Currently additional manual configuration is needed for Index Templates creation, because the index-creator service doesn't accept the certificate of ELK. It's needed to have one in case of security setting enabled. Required mapping for the Index Template is in `logstash/index_template/*.json`.
-To create Index Templates, run:
-```
-for template in logstash/index_template/*.json; do
-  curl -u elastic:changeme -H 'Content-Type: application/json' -X PUT --data-binary "@$template" "http://<ELASTIC_IP>:9200/_index_template/$(basename "$template" .json)"
-done
-```   
-* if not - boot up a new ELK from [docker-elk](https://github.com/deviantony/docker-elk) compose. For demo purporse set license of ELK as basic and turn off security. The setting are in docker-elk/elasticsearch/config/elasticsearch.yml  
-```
-xpack.license.self_generated.type: basic
-xpack.security.enabled: false
-```
+### ELK
+* With an ELK of your own, set `ELASTIC_IP`, `ELASTIC_PORT`, `ELASTIC_USER_LOGIN` and `ELASTIC_USER_PASS` in `.env`, set `EXPORT_TO_ELASTICSEARCH_BOOL=True` and uncomment the Elastic output in `logstash/pipeline/logstash.conf`. If its certificate keeps the index-creator from connecting, create the index templates by hand:
+  ```
+  for template in logstash/index_template/*.json; do
+    curl -u elastic:changeme -H 'Content-Type: application/json' -X PUT --data-binary "@$template" "http://<ELASTIC_IP>:9200/_index_template/$(basename "$template" .json)"
+  done
+  ```
+* Without one, start [docker-elk](https://github.com/deviantony/docker-elk). For a demo, set the basic license and turn security off in `docker-elk/elasticsearch/config/elasticsearch.yml`:
+  ```
+  xpack.license.self_generated.type: basic
+  xpack.security.enabled: false
+  ```
 
 > [!TIP]
-> When the Elastic output plugin fails to connect to the ELK host, it blocks all
-> other outputs and ignores `EXPORT_TO_ELASTICSEARCH_BOOL` value from env file.
-> Regardless of `EXPORT_TO_ELASTICSEARCH_BOOL` being `False`, it tries to
-> connect to Elastic host. The solution - uncomment this portion of config in
-> case of having running ELK.
-
-4. Setup IS-IS Watcher
-```bash
-git clone https://github.com/Vadims06/isiswatcher.git
-cd isiswatcher
-cp .env.template .env
-```
-Generate configuration files  
-The watcher image builds the watcher folders from an answers file and asks no questions. Write `answers.json` from the templates below and run:
-```
-sudo docker run --rm --user 0:0 -v ./:/home/watcher/watcher -w /home/watcher/watcher vadims06/isis-watcher:$(cat VERSION) render --answers answers.json
-```
-Topolograph Enterprise writes the same file for you on the Watchers page. `render` is safe to run again: a watcher whose answers did not change keeps its folder byte for byte, and one whose answers changed is rebuilt in place (stop and redeploy its lab afterwards). `docker run ... print-images` instead of `render --answers ...` lists the images a watcher pins.
-
-GRE mode, with the explanation of each field (JSON has no comments, so they follow the template):
-```json
-{
-  "watcher_id": "lab1",
-  "name": "isis-lab-1",
-  "connection_mode": "gre",
-  "answers": {
-    "gre_tunnel_network_device_ip": "172.31.50.2",
-    "gre_tunnel_ip_w_mask_network_device": "10.10.25.32/24",
-    "gre_tunnel_ip_w_mask_watcher": "10.10.25.33/24",
-    "gre_tunnel_number": "1025",
-    "isis_area_num": "49.0001",
-    "host_interface_device_ip": "192.168.0.140",
-    "is_filter_enabled": "true",
-    "organisation_name": "my-org",
-    "asn": "65001"
-  }
-}
-```
-Macvlan mode:
-```json
-{
-  "watcher_id": "lab3",
-  "name": "isis-lab-3",
-  "connection_mode": "macvlan",
-  "answers": {
-    "macvlan_parent_interface": "ens192.100",
-    "macvlan_ip_w_mask_watcher": "10.20.30.2/24",
-    "isis_area_num": "49.0001",
-    "organisation_name": "my-org",
-    "asn": "65001"
-  }
-}
-```
-BGP-LS mode:
-```json
-{
-  "watcher_id": "lab2",
-  "name": "isis-lab-2",
-  "connection_mode": "bgpls",
-  "answers": {
-    "bgpls_router_ip": "192.0.2.1",
-    "bgpls_router_as": "65000",
-    "bgpls_watcher_as": "65001",
-    "bgpls_router_id": "192.0.2.9",
-    "isis_area_num": "49.0001",
-    "bgpls_passive_mode": "false",
-    "organisation_name": "my-org",
-    "asn": "65001"
-  }
-}
-```
-* `watcher_id` - any unique id you choose: 1 to 64 letters, digits, `.`, `_` or `-`. A watcher is found again by it, so keep it when you change the answers.
-* `name` - the watcher's name in messages and log lines.
-* `connection_mode` - `gre`, `macvlan` or `bgpls`.
-* `gre_tunnel_network_device_ip` - the router's own IPv4 address the GRE tunnel ends on; `host_interface_device_ip` - this host's IPv4 address the router sends GRE to. They must differ.
-* `gre_tunnel_ip_w_mask_network_device` and `gre_tunnel_ip_w_mask_watcher` - the two tunnel addresses with their mask; they must be in one network and differ from each other and from the two outer addresses.
-* `gre_tunnel_number` - a number from 1 to 9999 that names the host-side interface (`isis<watcher number>-gre<tunnel number>`, at most 15 characters).
-* `macvlan_parent_interface` - an existing host interface (at most 15 characters of letters, digits, `.`, `_`, `-`), such as `ens192` or `ens192.100`; one watcher per interface. `macvlan_ip_w_mask_watcher` - the watcher's IPv4 address with the mask of the segment.
-* `isis_area_num` - the area, `49.` and four digits, such as `49.0001`.
-* `is_filter_enabled` - `true` attaches the announcement filter, `false` leaves the tunnel unfiltered. Change it and run `render` again to switch.
-* `bgpls_router_ip`, `bgpls_router_as`, `bgpls_watcher_as`, `bgpls_router_id` - the BGP peer and the watcher's AS and router id; AS numbers are 1 to 4294967295, and different ones make the session eBGP with multihop TTL 255. `bgpls_passive_mode` - `true` waits for the router to connect, and only one passive BGP-LS watcher fits a host (port 179).
-* `organisation_name` (up to 20 lowercase letters, digits or `-`) and `asn` (0 to 4294967295) - labels that go to the event logs.
-* Without a `server` block events stay in the local logs and the exporters set in `.env`. Topolograph's own answers add `server` (`topolograph_host`, `topolograph_port`, `topolograph_tls`, `watcher_token`) and `siblings`; a hand-written file needs neither.
-
-`render` creates:
-1. a folder under `watcher` folder with FRR configuration under `router` folder (GRE) or the `bgplswatcher` configuration (BGP-LS)
-2. a containerlab configuration file with network settings
-3. an individual watcher log file in `watcher/logs`.
-
-To stop IS-IS routes from being installed in the host's routing table, we the following policy has been applied on the watcher (GRE mode only):
-```bash
-# frr/config/isisd.conf
-route-map TO_KERNEL deny 200
-exit
-!
-ip protocol isis route-map TO_KERNEL
-```
-
-5. Start IS-IS Watcher  
-[Install](https://containerlab.srlinux.dev/install/) containerlab
-To start the watcher run the following command. `clab deploy` is like a `docker compose up -d` command   
-```
-sudo clab deploy --topo watcher/watcher<num>-gre<num>-isis/config.yml
-```
-For BGP-LS mode:
-```
-sudo clab deploy --topo watcher/watcher<num>-bgpls-isis/config.yml
-```
-
-**GRE Mode** will create:
-* Individual network namespace for Watcher and FRR
-* A pair of tap interfaces to connect the watcher to Linux host
-* GRE tunnel in Watcher's namespace
-* NAT settings for GRE traffic
-* FRR & Watcher instance
-* attach the announcement filter to `gre1` of the watcher (if enabled)
-
-**BGP-LS Mode** will create:
-* bgplswatcher (GoBGP) container for BGP-LS session
-* IS-IS watcher container connected via gRPC
-* Log rotation container
-
-</details>
-
-<details>
-<summary><b>Manual setup</b>, step 7</summary>
-
-7. Start log export to ELK, Zabbix, Loki or webhooks
-
-**Compose profiles (Logstash vs Fluent Bit):**  
-- **Logstash (ELK + index templates):** services use Compose profile `logstash`. Run:
-  ```bash
-  docker compose --profile logstash up -d
-  ```
-  (equivalent: `docker compose --profile logstash up -d isis-logstash isis-logstash-index-creator`).
-- **Fluent Bit only:** profile `fluentbit`. Run:
-  ```bash
-  docker compose --profile fluentbit up -d isis-fluentbit
-  ```
-  Pipeline definition: [`fluentbit/fluent-bit.yaml`](../fluentbit/fluent-bit.yaml). Logstash and Fluent Bit send HTTP payloads in different shapes; see **HTTP output: Logstash vs Fluent Bit** under *Versions*.
-
-</details>
+> When the Elastic output cannot reach the ELK host, it blocks all other outputs, whatever `EXPORT_TO_ELASTICSEARCH_BOOL` says. Uncomment it only while ELK is running.
 
 ## Kibana settings
 1. **Index Templates** 
@@ -394,7 +242,7 @@ exit
  7.17.21, this version includes bug fix of [issues_281](https://github.com/logstash-plugins/logstash-input-file/issues/281), [issues_5115](https://github.com/elastic/logstash/issues/5115)
 
 > [!NOTE]
-> **HTTP output: Logstash vs Fluent Bit** — the `http` plugins use different `format` options and batching rules. Align the receiver (e.g. Topolograph `/websocket`) with the body shape you send.
+> **HTTP output: Logstash vs Fluent Bit** — the `http` plugins use different `format` options and batching rules. Align your receiver with the body shape you send.
 >
 > * **Logstash** ([http output](https://www.elastic.co/guide/en/logstash/current/plugins-outputs-http.html)): `format` is one of `json` (default), `json_batch`, `form`, or `message`. With **`json`**, each request body is typically **one JSON object per event**. With **`json_batch`**, each request sends **one JSON array** containing a whole pipeline batch (common for Logstash-to-Logstash). `content_type` defaults from `format` (e.g. `application/json` for `json` / `json_batch`).
 > * **Fluent Bit** ([http output](https://docs.fluentbit.io/manual/pipeline/outputs/http)): `Format` is one of `json` (default), `json_lines`, `json_stream`, `msgpack`, or `gelf`. With **`json`**, the body is a **JSON array** of records for a flush chunk. **`json_lines`** is newline-delimited JSON (one object per line). How many records appear in one POST is driven mainly by the engine **chunk** and the global **[SERVICE] `Flush`** interval, not by Logstash’s `json` vs `json_batch` switch.

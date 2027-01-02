@@ -1,6 +1,4 @@
-# Fluent Bit for watchers installed from Topolograph's Watchers page. Each
-# watcher adds its own input and output in watchers/<watcher>.yaml, so its
-# events travel with its own token. The filters are shared.
+# Read only by the Fluent Bit of an older install, until configure.sh has replaced every watcher and removed it.
 
 service:
   flush: 1

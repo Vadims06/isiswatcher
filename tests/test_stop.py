@@ -144,3 +144,24 @@ def test_stop_of_a_macvlan_watcher_only_destroys_its_lab(tmp_path):
     assert (tmp_path / "containerlab").read_text().splitlines() == [f"destroy -t {config}"]
     # The parent interface belongs to the host: nothing may delete it, and no GRE flow exists to clean
     assert not (tmp_path / "ip").exists() and not (tmp_path / "iptables").exists() and not (tmp_path / "conntrack").exists()
+
+
+@pytest.mark.parametrize("is_gre, exit_code", [(False, 0), (True, 1)])
+def test_only_a_gre_host_needs_iptables_to_stop(tmp_path, is_gre, exit_code):
+    (tmp_path / "onboarding").mkdir()
+    shutil.copy(REPO_ROOT / "onboarding" / "stop.sh", tmp_path / "onboarding" / "stop.sh")
+    folder = tmp_path / "watcher" / "watcher1-any"
+    folder.mkdir(parents=True)
+    (folder / "config.yml").write_text("sudo iptables -A FORWARD $$RULE\n" if is_gre else "name: watcher1\n")
+    bin_path = tmp_path / "bin"
+    bin_path.mkdir()
+    for name in ("bash", "dirname", "grep", "sed"):
+        (bin_path / name).symlink_to(shutil.which(name))
+    (bin_path / "containerlab").write_text('#!/bin/bash\necho "$*" >> "$LOG_DIR/containerlab"\n')
+    (bin_path / "containerlab").chmod(0o755)
+
+    result = subprocess.run([str(bin_path / "bash"), str(tmp_path / "onboarding" / "stop.sh")],
+                            env={"PATH": str(bin_path), "LOG_DIR": str(tmp_path)})
+
+    assert result.returncode == exit_code
+    assert (tmp_path / "containerlab").read_text() == "destroy -t watcher/watcher1-any/config.yml\n"

@@ -1,5 +1,4 @@
-# Fluent Bit pipeline: tail watcher ISIS logs -> grep -> lua parse -> modify -> http/stdout
-# Replaces fluent-bit.conf (classic format). Lua script kept for CSV parsing logic.
+# Fluent Bit pipeline: tail watcher ISIS JSON logs -> grep -> modify -> http/stdout
 
 service:
   flush: 1
@@ -17,19 +16,20 @@ pipeline:
       path: /home/watcher/watcher/logs/watcher*.isis.log
       read_from_head: false
       refresh_interval: 1
-      rotate_wait: 1
+      rotate_wait: 30
+      parser: json
       mem_buf_limit: 50MB
       skip_long_lines: on
 
   filters:
     - name: grep
       match: watcher_logs
-      regex: log changed
+      regex: event_status ^changed$
 
     - name: lua
       match: watcher_logs
-      script: /fluent-bit/etc/parse_events.lua
-      call: parse_events
+      script: /fluent-bit/etc/event_metadata.lua
+      call: set_metadata
 
     - name: modify
       match: watcher_logs
@@ -44,7 +44,7 @@ pipeline:
       port: ${WEBHOOK_PORT}
       uri: /
       format: json
-      json_date_key: "@timestamp"
+      json_date_key: false
       retry_limit: 3
       tls: off
 

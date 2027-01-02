@@ -33,13 +33,15 @@ topology:
         WATCHER_LOGFILE: /home/watcher/watcher/logs/watcher.log
         WATCHER_IP: {{macvlan_watcher_ip}}
 {{#server}}
-        TOPOLOGRAPH_HOST: {{topolograph_host}}
-        TOPOLOGRAPH_PORT: {{topolograph_port}}
+        TOPOLOGRAPH_URL: {{topolograph_url}}
         TOPOLOGRAPH_API_TOKEN: {{watcher_token}}
 {{/server}}
       binds:
       - ../logs/:/home/watcher/watcher/logs/
       - ../logs/{{watcher_folder_name}}.isis.log:/home/watcher/watcher/logs/watcher.log
+{{#server}}
+      - ../state/{{state_folder}}/:/var/lib/topolograph-watcher
+{{/server}}
       stages:
         create:
           wait-for:

@@ -1,4 +1,9 @@
 frr defaults traditional
+! lsp-gen-interval is committed before the net: later it would find the first regeneration already scheduled
+router isis watcher1
+ lsp-gen-interval 1
+exit
+!
 hostname {{watcher_name}}
 log file /var/log/frr/isisd.log
 ipv6 forwarding

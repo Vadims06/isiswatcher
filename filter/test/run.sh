@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
 # Runs every verdict case against the filter attached by attach_filter.sh, in a privileged container.
 set -eu
 cd "$(dirname "$0")/.."
